@@ -160,6 +160,55 @@ geometry and BCs; mesh counts and metrics; input and reference checksums; physic
 parameters; refinement; solver tolerances; residuals; field quantities;
 serial–parallel relative norms; plots; hardware and wall times.
 
+## Mandatory publication-quality benchmark validation
+
+A solver run is **not validated** merely because it converges or creates VTU output.
+Every released example must contain a reproducible reference-data comparison.
+
+Required files for each benchmark, preferably under `cases/<case>/validation/`:
+
+- `references.md`: complete citation(s), figure/table number, physical geometry,
+  Reynolds-number definition, boundary conditions, digitisation provenance,
+  data licence, and documented deviations from the source study;
+- `reference_data/`: permitted machine-readable data and digitisation method,
+  together with checksums. Do not redistribute copyrighted figures without permission;
+- `mesh_study.csv`, `timestep_study.csv`: mesh and time-step refinement, with
+  solver tolerances and dimensional/scaling assumptions;
+- `compute_metrics.py` and `plot_validation.py`: reproducible extraction,
+  interpolation, reference comparisons and figures;
+- `metrics.json`: RMSE, relative L2, maximum deviation and benchmark-specific
+  physical observables (as appropriate);
+- `figures/`: publication-quality overlays with labels/units and source attribution;
+- `run_manifest.json`: Git commit, input hashes, rank count, compiler, PETSc,
+  MPI, machine, solver options and output dataset locations.
+
+Benchmark reference priorities and *scope restrictions*:
+
+1. **Lid-driven cavity:** Ghia et al. (1982) is a *2D* comparison suitable for
+   the documented spanwise-symmetric `ldc_slab2d`; it does not independently
+   validate a fully three-dimensional closed cavity. Find a suitable 3D study
+   for `ldc3d` and document the exact dimensions/BCs.
+2. **Cylinder at Re=100:** add reference data for lift/drag, Strouhal number,
+   wake recirculation and velocity profiles. Choose a reference with the **same
+   dimensionality and spanwise boundary treatment**; otherwise report the
+   limitation explicitly. Do not attribute this validation to Liu/Nithiarasu
+   without verifying a matching published study.
+3. **Laminar backward-facing step:** select a matched reference study with
+   defined expansion ratio, inlet profile, Reynolds definition and
+   reattachment measurement. Do not reuse turbulent SA reference profiles
+   as a laminar benchmark.
+4. **SA backward-facing step:** the existing
+   `cases/backward_facing_step/reference/` contains digitised curves
+   attributed to Liu/Nithiarasu (2006) and Denham et al.; verify the figure,
+   coordinate transformations, usage rights and reference provenance before
+   marking it accepted. Measure velocity-profile errors, reattachment length,
+   wall quantities and mass-flow conservation.
+
+A benchmark is **PASS** only when predeclared acceptance thresholds are met
+and full evidence is attached. Reference data, solver runs and output should
+be immutable and associated with one solver commit. Failed cases remain
+visible as failures or development work; do not silently omit or retune them.
+
 ## Sunbird operation
 
 Existing `docs/hpc/sunbird.md` provides a sanitised module/Slurm example.
