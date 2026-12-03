@@ -21,11 +21,11 @@ jobs:
       - name: Install Gmsh runtime and compilers
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake libglu1-mesa libgl1 python3-venv
+          sudo apt-get install -y build-essential cmake libglu1-mesa libgl1 python3-venv gmsh
           python3 -m venv "$RUNNER_TEMP/ldc-venv"
           "$RUNNER_TEMP/ldc-venv/bin/python" -m pip install --upgrade pip
           "$RUNNER_TEMP/ldc-venv/bin/python" -m pip install gmsh numpy matplotlib
-          "$RUNNER_TEMP/ldc-venv/bin/gmsh" --version
+          gmsh --version
 
       - name: Configure and build reference native-CG serial solver
         run: |
@@ -63,7 +63,7 @@ jobs:
             cases/lid_driven_cavity/ldc_slab2d.matprop \
             "$RUNNER_TEMP/ldc_smoke/run/cavity" \
             --clscale 5 --python "$RUNNER_TEMP/ldc-venv/bin/python" \
-            --gmsh "$RUNNER_TEMP/ldc-venv/bin/gmsh"
+            --gmsh gmsh
           test -s "$RUNNER_TEMP/ldc_smoke/run/cavity/serial/ldc_slab2d.plt"
           test -s "$RUNNER_TEMP/ldc_smoke/run/cavity/serial/ldc_slab2d.bco"
 
@@ -77,11 +77,12 @@ jobs:
       - name: Record software and input hashes
         if: always()
         run: |
+          mkdir -p "$RUNNER_TEMP/ldc_smoke"
           {
             git rev-parse HEAD
             g++ --version | head -1
             cmake --version | head -1
-            "$RUNNER_TEMP/ldc-venv/bin/gmsh" --version
+            gmsh --version
           } > "$RUNNER_TEMP/ldc_smoke/toolchain.txt"
           find "$RUNNER_TEMP/ldc_smoke/run" -type f \
             \( -name '*.plt' -o -name '*.bco' -o -name '*.par' \) \
