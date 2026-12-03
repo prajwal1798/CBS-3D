@@ -1,5 +1,6 @@
 <div align="center">
 
+> **Team release status (3 December 2026): PRE-RELEASE.** The staged software and benchmark workflows have **not** yet passed clean-room local and Sunbird acceptance. See [Team installation, Gmsh workflow and release gates](docs/TEAM_RELEASE_GUIDE.md). Do not treat development-branch benchmark notes as a published validated release.\n\n
 <img src="docs/assets/cbs3d-logo.svg" alt="CBS3D++ — A Finite Element based Fluid Dynamics Solver" width="100%">
 
 <br>

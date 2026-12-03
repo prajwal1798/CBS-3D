@@ -26,6 +26,11 @@
 #include "cbs/boundary/Boundary.hpp"
 #include "cbs/boundary/DistributedSymmetry.hpp"
 #include "cbs/io/DistributedPost.hpp"
+#include "cbs/io/TimeAverage.hpp"
+#include "cbs/io/PointSampler.hpp"
+#include "cbs/boundary/BfsInletProfile.hpp"
+#include "cbs/assembly/HeatPulse.hpp"
+#include "cbs/solver/SteadyEnergySolver.hpp"
 #include "cbs/linalg/PetscPersistentDistributedPressureSystem.hpp"
 #include "cbs/parallel/Coloring.hpp"
 #include "cbs/parallel/HaloExchange.hpp"
@@ -465,7 +470,30 @@ namespace cbs
                     s.partition_metadata,
                     MPI_COMM_WORLD);
 
-                const Real margin = s.cfg.lts_refresh_margin;
+                Real margin = s.cfg.lts_refresh_margin;
+
+                // Optional override of the safety reserve, e.g. 0.6.
+                if (const char* text = std::getenv("CBS3D_LTS_REFRESH_MARGIN"))
+                {
+                    if (text[0] != '\0')
+                    {
+                        margin = std::stod(text);
+                    }
+                }
+
+                // CBS3D_LTS_MONOTONE=1: a refresh may only lower an element's
+                // (or node's) frozen step, never raise it. With the default
+                // full refresh every element is reset to margin x its current
+                // stable step, so on a large mesh one fluctuating element
+                // re-triggers a refresh every few iterations (blanket slice,
+                // 3.2 M tets: 11 446 refreshes in 28 614 iterations, each one a
+                // new pseudo-time operator and pressure-matrix rebuild) and the
+                // iteration cycles instead of converging. Monotone refreshes
+                // let the step field settle; any positive stable step field
+                // has the same steady solution up to the dt-dependent CBS
+                // stabilisation.
+                const bool monotone =
+                    environment_flag_enabled("CBS3D_LTS_MONOTONE");
 
                 if (!(margin > 0.0) ||
                     margin > 1.0 ||
@@ -518,15 +546,29 @@ namespace cbs
 
                 if (global_refresh != 0)
                 {
+                    const bool keep_lower =
+                        monotone && s.lts_frozen_valid;
+
                     for (Int ie = 1; ie <= s.cfg.nelem; ++ie)
                     {
-                        s.lts_delte_frozen(ie) = margin * s.delte(ie);
+                        const Real candidate = margin * s.delte(ie);
+
+                        s.lts_delte_frozen(ie) = keep_lower
+                            ? std::min(s.lts_delte_frozen(ie), candidate)
+                            : candidate;
                     }
 
                     for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
                     {
-                        s.lts_deltp_frozen(ip) = margin * s.deltp(ip);
-                        s.lts_deltp2_frozen(ip) = margin * s.deltp2(ip);
+                        const Real candidate = margin * s.deltp(ip);
+                        const Real candidate2 = margin * s.deltp2(ip);
+
+                        s.lts_deltp_frozen(ip) = keep_lower
+                            ? std::min(s.lts_deltp_frozen(ip), candidate)
+                            : candidate;
+                        s.lts_deltp2_frozen(ip) = keep_lower
+                            ? std::min(s.lts_deltp2_frozen(ip), candidate2)
+                            : candidate2;
                     }
 
                     s.lts_frozen_valid = true;
@@ -1269,7 +1311,76 @@ namespace cbs
                 << "  setup time : " << global_setup_seconds << " s\n";
         }
 
+        // TIME AVERAGES (OFF UNLESS CBS3D_AVERAGE_START_* IS SET); BEFORE
+        // THE FIRST VTU SO THAT A RESTARTED WINDOW IS ALREADY LOADED.
+        TimeAverage::initialise(s_);
+
         DistributedPost::initialise(s_, case_name_);
+
+        // PLASMA PULSE f(t) (CBS3D_HEAT_PULSE_FILE) AND POINT SAMPLING
+        // (CBS3D_PROBE_FILE, CBS3D_GRID_DIMS); BOTH OFF UNLESS REQUESTED.
+        HeatPulse::initialise(s_);
+        PointSampler::initialise(s_, distributed_case_name);
+
+        if (s_.mpi_rank == 0 && BfsInletProfile::tabulated())
+        {
+            std::cout << "BC 507 INLET : " << BfsInletProfile::summary() << "\n";
+        }
+
+        // ================================
+        // IMPLICIT STEADY ENERGY FOR THE CURRENT (FROZEN) VELOCITY INSTEAD OF
+        // THE ITERATION LOOP: CBS3D_STEADY_ENERGY=1 (SteadyEnergySolver.hpp).
+        // WRITES ONE VTU AT ITERATION (RESTART + 1) AND RETURNS.
+        // ================================
+        if (environment_flag_enabled("CBS3D_STEADY_ENERGY"))
+        {
+            if (s_.cfg.temp_calc < 1)
+            {
+                throw std::runtime_error(
+                    "CBS3D_STEADY_ENERGY needs the energy equation (temp_calc = 1)");
+            }
+
+            const SteadyEnergySolver::Result energy =
+                SteadyEnergySolver::solve(
+                    s_,
+                    thermal_boundary.fixed,
+                    thermal_boundary.value,
+                    thermal_boundary.heat_flux_load);
+
+            DistributedPost::writeSolution(s_, case_name_, 1);
+
+            if (s_.mpi_rank == 0)
+            {
+                std::cout
+                    << "Steady energy (implicit, frozen velocity)\n"
+                    << "  Krylov iterations : " << energy.iterations
+                    << (energy.converged ? " (converged)" : " (NOT CONVERGED)") << "\n"
+                    << "  ||b - A T|| / ||b||: " << energy.ksp_relative_residual << "\n"
+                    << "  AFC               : "
+                    << (energy.afc ? "ON, " + std::to_string(energy.afc_iterations)
+                                     + " defect-correction iterations, last max|dT| = "
+                                     + std::to_string(energy.afc_change) + " K"
+                                   : std::string("OFF")) << "\n"
+                    << "  explicit residual : ";
+                if (energy.afc)
+                {
+                    std::cout << "n/a with AFC (limited fluxes)\n";
+                }
+                else
+                {
+                    std::cout << "max|R(T)| / max|c + q| = " << energy.residual_check
+                              << (energy.residual_check < 1.0e-6 ? "  (MATRIX CHECK PASS)\n"
+                                                                 : "  (MATRIX CHECK FAIL)\n");
+                }
+                std::cout
+                    << "  temperature range : " << energy.t_min << " .. "
+                    << energy.t_max << " K\n"
+                    << "  solve time        : " << energy.seconds << " s\n"
+                    << "Run complete\n"
+                    << "  stop reason   : steady energy solved\n";
+            }
+            return;
+        }
 
         const double loop_start = MPI_Wtime();
 
@@ -1313,6 +1424,9 @@ namespace cbs
             {
                 s_.cfg.rtime += global_dt;
             }
+
+            // PLASMA-POWER FACTOR AT THE NEW TIME LEVEL (1 WITHOUT A PULSE)
+            HeatPulse::update(s_);
 
             if (s_.lts_operator_stale)
             {
@@ -1477,6 +1591,7 @@ namespace cbs
                 for (const Int ip : s_.owned_nodes)
                 {
                     s_.rhs1(ip) +=
+                        s_.heat_source_scale *
                         thermal_boundary.heat_flux_load(ip);
 
                     s_.temperature(ip) =
@@ -1495,6 +1610,13 @@ namespace cbs
             }
 
             updateVelocityMagnitude();
+
+            // ADD THIS STEP TO THE TIME AVERAGES (BEFORE THE CHECKPOINT AND
+            // VTU OF THIS ITERATION). ALL LOCAL NODES ARE CURRENT HERE.
+            TimeAverage::accumulate(s_, global_iteration, global_dt);
+
+            // PROBE TRACES AND REGULAR-GRID SAMPLES DUE AT THIS TIME
+            PointSampler::sample(s_, distributed_case_name, global_iteration);
 
             const IterationMetrics metrics =
                 evaluate_global_convergence(

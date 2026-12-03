@@ -13,6 +13,7 @@
 //=============================================================================
 
 #include "cbs/boundary/Boundary.hpp"
+#include "cbs/boundary/BfsInletProfile.hpp"
 
 #include <cmath>
 #include <stdexcept>
@@ -152,21 +153,13 @@ namespace cbs
         }
 
         //-------------------------------------------------------------------------
-        // Legacy backward-facing-step inlet profile:
-        //
-        //     u(y) = 0.6624 y^6 - 7.5547 y^5 + 33.9 y^4
-        //          - 75.283 y^3 + 83.368 y^2 - 37.793 y + 2.6959
+        // Backward-facing-step inlet profile (BC 507): the legacy CBS2D++_SI
+        // polynomial, or the table of CBS3D_BFS_INLET_PROFILE
+        // (BfsInletProfile.hpp).
         //-------------------------------------------------------------------------
         Real bfs_profile_u(Real y)
         {
-            return
-                0.6624 * std::pow(y, 6)
-                - 7.5547 * std::pow(y, 5)
-                + 33.9 * std::pow(y, 4)
-                - 75.283 * std::pow(y, 3)
-                + 83.368 * std::pow(y, 2)
-                - 37.793 * y
-                + 2.6959;
+            return BfsInletProfile::u(y);
         }
 
         //-------------------------------------------------------------------------
@@ -232,6 +225,9 @@ namespace cbs
     //
     // Only owner copies are modified. The solver performs the subsequent
     // owner-to-ghost broadcast after all local owner updates are complete.
+    //
+    // Free pressure-outlet nodes also receive the outlet backflow control
+    // (inward normal velocity removed), matching the serial boundary package.
     //=========================================================================
     void Boundary::applyOwnedVelocityConstraints(CBSStateSI& s)
     {
@@ -254,6 +250,28 @@ namespace cbs
 
             if (boundary_type == CBSStateSI::velocity_bc_free)
             {
+                // OUTLET BACKFLOW CONTROL, AS IN THE SERIAL PATH
+                // (applyOutletBackflowControl): REMOVE AN INWARD NORMAL
+                // COMPONENT AT A FREE PRESSURE-OUTLET NODE. THE NODAL NORMAL
+                // IS RECONCILED OVER ALL RANKS, SO THE RESULT DOES NOT DEPEND
+                // ON THE PARTITION.
+                if (s.node_pressure_outlet(ip) != 0)
+                {
+                    const Real nx = s.node_outlet_normal(1, ip);
+                    const Real ny = s.node_outlet_normal(2, ip);
+                    const Real nz = s.node_outlet_normal(3, ip);
+                    const Real un =
+                        s.unkno(1, ip) * nx +
+                        s.unkno(2, ip) * ny +
+                        s.unkno(3, ip) * nz;
+
+                    if (un < 0.0)
+                    {
+                        s.unkno(1, ip) -= un * nx;
+                        s.unkno(2, ip) -= un * ny;
+                        s.unkno(3, ip) -= un * nz;
+                    }
+                }
                 continue;
             }
 

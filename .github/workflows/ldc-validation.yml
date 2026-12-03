@@ -1,0 +1,33 @@
+name: Lid-driven cavity validation mathematics
+
+on:
+  push:
+    paths:
+      - "cases/lid_driven_cavity/validation/**"
+      - "tests/test_ldc_validation.py"
+      - "tools/plot_ldc_centerlines.py"
+      - ".github/workflows/ldc-validation.yml"
+  pull_request:
+    paths:
+      - "cases/lid_driven_cavity/validation/**"
+      - "tests/test_ldc_validation.py"
+      - "tools/plot_ldc_centerlines.py"
+      - ".github/workflows/ldc-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-analysis:
+    name: Check LDC reference comparison mathematics
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install numerical dependencies
+        run: python -m pip install numpy matplotlib
+      - name: Run comparator tests
+        run: python -m unittest discover -s tests -p 'test_ldc_validation.py' -v

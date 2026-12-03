@@ -1,0 +1,97 @@
+name: LDC Re100 Gmsh to CBS3D solver smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "cases/lid_driven_cavity/**"
+      - "tools/cbs_case.sh"
+      - "tools/gmsh_to_cbs.py"
+      - ".github/workflows/ldc-solver-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  linux-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Gmsh runtime and compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libglu1-mesa libgl1 python3-venv gmsh
+          python3 -m venv "$RUNNER_TEMP/ldc-venv"
+          "$RUNNER_TEMP/ldc-venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/ldc-venv/bin/python" -m pip install gmsh numpy matplotlib
+          gmsh --version
+
+      - name: Configure and build reference native-CG serial solver
+        run: |
+          cmake -S . -B build/ldc-smoke -DCMAKE_BUILD_TYPE=Release \
+            -DCBS3D_ENABLE_OPENMP=OFF -DCBS3D_ENABLE_MPI=OFF \
+            -DCBS3D_ENABLE_PETSC=OFF -DCBS3D_BUILD_TESTS=OFF
+          cmake --build build/ldc-smoke --parallel 2
+          test -x build/ldc-smoke/cbs3dpp_si
+
+      - name: Prepare short coarse-grid smoke parameter set
+        run: |
+          mkdir -p "$RUNNER_TEMP/ldc_smoke"
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path('cases/lid_driven_cavity/ldc_slab2d.par')
+          p=Path(__import__('os').environ['RUNNER_TEMP'])/'ldc_smoke'/'ldc_slab2d.par'
+          s=src.read_text()
+          assert "Pressure Field Solver (1 - Conjugate Gradient, 3 - PETSc AMG)\n3\n" in s
+          s=s.replace("Pressure Field Solver (1 - Conjugate Gradient, 3 - PETSc AMG)\n3\n",
+                      "Pressure Field Solver (1 - Conjugate Gradient, 3 - PETSc AMG)\n1\n",1)
+          assert "60000  0  1  1.0e-3  1000" in s
+          s=s.replace("60000  0  1  1.0e-3  1000", "5  0  1  1.0e-3  1",1)
+          assert "0  0.0  0.0  0.0\n" in s
+          s=s.replace("0  0.0  0.0  0.0\n", "1  0.0  0.0  0.0\n",1)
+          p.write_text(s)
+          print(p)
+          PY
+
+      - name: Generate Gmsh mesh and CBS3D serial input
+        run: |
+          mkdir -p "$RUNNER_TEMP/ldc_smoke/run"
+          bash tools/cbs_case.sh \
+            cases/lid_driven_cavity/ldc_slab2d.geo \
+            "$RUNNER_TEMP/ldc_smoke/ldc_slab2d.par" \
+            cases/lid_driven_cavity/ldc_slab2d.matprop \
+            "$RUNNER_TEMP/ldc_smoke/run/cavity" \
+            --clscale 5 --python "$RUNNER_TEMP/ldc-venv/bin/python" \
+            --gmsh gmsh
+          test -s "$RUNNER_TEMP/ldc_smoke/run/cavity/serial/ldc_slab2d.plt"
+          test -s "$RUNNER_TEMP/ldc_smoke/run/cavity/serial/ldc_slab2d.bco"
+
+      - name: Execute five CBS3D iterations (smoke, not validation)
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/ldc_smoke/run/cavity/serial"
+          "$GITHUB_WORKSPACE/build/ldc-smoke/cbs3dpp_si" ldc_slab2d \
+            2>&1 | tee "$RUNNER_TEMP/ldc_smoke/solver.log"
+
+      - name: Record software and input hashes
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/ldc_smoke"
+          {
+            git rev-parse HEAD
+            g++ --version | head -1
+            cmake --version | head -1
+            gmsh --version
+          } > "$RUNNER_TEMP/ldc_smoke/toolchain.txt"
+          find "$RUNNER_TEMP/ldc_smoke/run" -type f \
+            \( -name '*.plt' -o -name '*.bco' -o -name '*.par' \) \
+            -exec sha256sum {} \; > "$RUNNER_TEMP/ldc_smoke/input_sha256.txt"
+
+      - name: Upload smoke logs and generated inputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ldc-re100-cbs3d-smoke
+          path: ${{ runner.temp }}/ldc_smoke/
+          retention-days: 14
