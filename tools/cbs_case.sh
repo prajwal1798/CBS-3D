@@ -131,9 +131,11 @@ grep -E "^Info *: [0-9]+ nodes [0-9]+ elements" "$OUT/mesh/gmsh.log" | tail -1 |
 # STEP 3: .msh -> SERIAL CBS3D CASE
 # ================================
 echo "== 2/4 CBS   : $OUT/serial/$NAME"
+# Preserve the converter exit status: failing conversion must terminate the pipeline.
+# A grepped/ignored pipeline previously concealed nonzero converter status.
 "$PYTHON" "$TOOLS/gmsh_to_cbs.py" "$OUT/mesh/$NAME.msh" \
     --case-name "$NAME" --out-dir "$OUT/serial" \
-    --par "$PAR" --matprop "$MATPROP" | grep -v "^Info" || true
+    --par "$PAR" --matprop "$MATPROP"
 [ -s "$OUT/serial/$NAME.plt" ] || { echo "ERROR: CONVERSION FAILED" >&2; exit 1; }
 
 # ================================
