@@ -1,0 +1,40 @@
+# ================================
+# BUILD PRODUCTS
+# ================================
+build/
+out/
+.vs/
+CMakeCache.txt
+CMakeFiles/
+*.exe
+*.obj
+*.pdb
+*.dll
+
+# ================================
+# RUN PRODUCTS (WRITTEN BY THE SOLVER OR BY tools/cbs_case.sh)
+# INPUT FILES (.geo .par .matprop) ARE NEVER IGNORED.
+# ================================
+output/
+*.log
+*.err
+*.out
+*.msh
+*.plt
+*.bco
+*.material
+*.mpi
+mesh_summary.json
+partitions_*/
+serial/
+mesh/
+
+# ================================
+# PYTHON AND DOCUMENTATION BUILDS
+# ================================
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+docs/_build/
+docs/api/

@@ -1,0 +1,31 @@
+#pragma once
+
+// ================================
+// CBS3D
+//
+// FUNDAMENTAL SCALAR AND INDEX TYPES USED THROUGHOUT THE SOLVER.
+//
+// Int
+//     SIGNED INTEGER USED FOR MESH INDICES, ELEMENT NUMBERS, NODE NUMBERS,
+//     BOUNDARY IDENTIFIERS AND ITERATION COUNTERS.
+//
+// REAL
+//     FLOATING-POINT TYPE USED FOR COORDINATES, PHYSICAL VARIABLES,
+//     FINITE-ELEMENT COEFFICIENTS AND RESIDUALS.
+//
+// SIZE
+//     UNSIGNED CONTAINER-SIZE TYPE USED WHEN INDEXING std::vector STORAGE.
+//
+// MESH AND FINITE-ELEMENT ARRAYS USE ONE-BASED SCIENTIFIC INDEXING, WHILE
+// std::vector AND OTHER STANDARD-LIBRARY CONTAINERS REMAIN ZERO-BASED.
+// ================================
+
+#include <cstddef>
+#include <cstdint>
+
+namespace cbs
+{
+    using Int = std::int32_t;
+    using Real = double;
+    using Size = std::size_t;
+}

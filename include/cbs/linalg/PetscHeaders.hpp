@@ -1,0 +1,33 @@
+#pragma once
+
+// ================================
+// CBS3D
+//
+// SINGLE ENTRY POINT FOR PETSc HEADERS.
+//
+// SOME PACKAGED PETSc BUILDS ARE COMPILED WITHOUT C++ SUPPORT AND THEREFORE
+// OMIT PETSC_FUNCTION_NAME_CXX FROM petscconf.h.  THE PUBLIC PETSc HEADERS
+// STILL SELECT THAT MACRO WHENEVER THEY ARE INCLUDED FROM C++, WHICH MAKES A
+// PLAIN #include <petscksp.h> FAIL WITH
+//
+//     'PETSC_FUNCTION_NAME_CXX' WAS NOT DECLARED IN THIS SCOPE
+//
+// DEFINE THE STANDARD VALUE BEFORE THE FIRST PETSc HEADER.  A PETSc BUILD THAT
+// ALREADY PROVIDES THE MACRO KEEPS ITS OWN DEFINITION.
+// ================================
+
+#include <petscconf.h>
+
+#if !defined(PETSC_FUNCTION_NAME_CXX)
+#define PETSC_FUNCTION_NAME_CXX __func__
+#endif
+
+#if !defined(PETSC_CXX_RESTRICT)
+#if defined(_MSC_VER)
+#define PETSC_CXX_RESTRICT __restrict
+#else
+#define PETSC_CXX_RESTRICT __restrict__
+#endif
+#endif
+
+#include <petscksp.h>

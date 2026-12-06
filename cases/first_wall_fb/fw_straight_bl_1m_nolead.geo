@@ -1,0 +1,5 @@
+// STRAIGHT CHANNEL, STRUCTURED NEAR-WALL LAYER. SEE fw_straight_bl.geo.
+// NO LEAD-IN (UNIFORM INLET AT x = 0, AS MESH b): ISOLATES THE WALL-MESH EFFECT, FIRST LAYER 0.10 mm
+Lin = 0;
+dW1 = 0.0001;
+Include "fw_straight_bl.geo";

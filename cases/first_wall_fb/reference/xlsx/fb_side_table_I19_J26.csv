@@ -1,0 +1,11 @@
+# 'mass_flow vs Max temp'!I19:J26 (SAME IN 'mass_flow vs Max temp(Tungsten)'); NO LABEL, NOT PLOTTED BY ANY CHART
+# MATCHES GNIELINSKI + SMOOTH COLEBROOK h (W/m2K) FOR D_h = 13.9 mm WITH b = 15 mm, a = 12.95 mm TO 0.4 % (tools/fb_xlsx_reference.py); NOT CONFIRMED BY THE AUTHORS
+mdot_kg_s,value
+0.080,4899.3000
+0.070,4408.3000
+0.060,3903.7000
+0.050,3382.3000
+0.040,2839.8000
+0.030,2268.9000
+0.020,1655.8000
+0.010,967.1400

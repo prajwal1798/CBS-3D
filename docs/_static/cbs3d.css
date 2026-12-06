@@ -1,0 +1,35 @@
+/* CBS3D DOCUMENTATION THEME ADJUSTMENTS */
+html[data-theme="light"] {
+    --pst-color-primary: #1450a3;
+    --pst-color-secondary: #e0601a;
+    --pst-color-link: #1450a3;
+    --pst-color-link-hover: #e0601a;
+}
+html[data-theme="dark"] {
+    --pst-color-primary: #5ea2ff;
+    --pst-color-secondary: #ff8c42;
+    --pst-color-link: #7db4ff;
+    --pst-color-link-hover: #ff8c42;
+}
+
+.navbar-brand img { height: 30px; }
+
+/* HOME PAGE */
+.cbs-hero { text-align: center; padding: 2.2rem 0 1rem 0; }
+.cbs-hero img { width: min(860px, 96%); }
+.cbs-tagline { font-size: 1.35rem; font-weight: 600; margin: 1.1rem 0 0.3rem 0; }
+.cbs-subline { font-size: 1.02rem; opacity: 0.8; max-width: 760px; margin: 0 auto 1.4rem auto; }
+.cbs-hero h1 { display: none; }
+.sd-card { border-radius: 10px; }
+.sd-card-title { font-weight: 650; }
+
+/* TABLES */
+table.table td, table.table th { vertical-align: top; }
+
+/* GENERATED SOURCE REFERENCE: KEEP LONG DECLARATIONS READABLE */
+.bd-article blockquote { font-size: 0.9rem; border-left-color: var(--pst-color-primary); }
+
+/* HOME PAGE: HIDE THE PAGE TITLE (THE LOGO IS THE TITLE), BUTTONS IN ONE ROW */
+section#cbs3d > h1 { display: none; }
+.cbs-buttons p { display: inline-block; margin: 0 0.35rem; }
+.cbs-buttons { margin-bottom: 0.5rem; }

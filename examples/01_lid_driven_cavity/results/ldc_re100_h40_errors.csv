@@ -1,0 +1,3 @@
+# Re = 100; ERRORS AT THE GHIA ET AL. (1982) POINTS
+label,max_abs_du,rms_du,max_abs_dv,rms_dv,u_min,v_max,v_min
+CBS3D,0.01963,0.01020,0.02091,0.00986,-0.19183,0.16330,-0.22443

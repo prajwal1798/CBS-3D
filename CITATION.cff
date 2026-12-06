@@ -1,0 +1,43 @@
+cff-version: 1.2.0
+message: >-
+  If you use CBS3D in your work, please cite the software and the papers on the
+  characteristic-based split method listed in the documentation.
+title: "CBS3D: a multiphysics finite-element flow solver based on the characteristic-based split scheme"
+type: software
+version: 1.0.0
+authors:
+  - family-names: Bharadwaj
+    given-names: Prajwal
+    affiliation: "Zienkiewicz Institute for Modelling, Data and AI, Swansea University"
+repository-code: "https://github.com/prajwal1798/CBS-3D"
+url: "https://prajwal1798.github.io/CBS-3D/"
+keywords:
+  - computational fluid dynamics
+  - finite element method
+  - characteristic-based split
+  - incompressible flow
+  - conjugate heat transfer
+  - turbulence
+  - parallel computing
+abstract: >-
+  CBS3D solves the three-dimensional incompressible Navier-Stokes equations
+  coupled to the energy equation with the semi-implicit characteristic-based
+  split finite-element method on linear tetrahedra. It includes conjugate heat
+  transfer between fluids and solids, volumetric and depth-dependent heat
+  sources, the Spalart-Allmaras turbulence model with wall functions, and MPI
+  domain decomposition with a PETSc/hypre pressure solver.
+references:
+  - type: article
+    authors:
+      - family-names: Nithiarasu
+        given-names: P.
+      - family-names: Codina
+        given-names: R.
+      - family-names: Zienkiewicz
+        given-names: O. C.
+    title: "The Characteristic-Based Split (CBS) scheme - a unified approach to fluid dynamics"
+    journal: "International Journal for Numerical Methods in Engineering"
+    volume: 66
+    start: 1514
+    end: 1546
+    year: 2006
