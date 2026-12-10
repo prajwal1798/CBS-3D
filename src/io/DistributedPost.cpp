@@ -8,6 +8,7 @@
 #include "cbs/io/TimeAverage.hpp"
 #include "cbs/turbulence/CHTWallModelCoupling.hpp"
 
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -20,6 +21,9 @@
 
 #ifdef CBS3D_USE_MPI
 #include <mpi.h>
+#endif
+#ifdef CBS3D_USE_HDF5
+#include "cbs/io/NativeArchive.hpp"
 #endif
 
 namespace cbs
@@ -1018,6 +1022,26 @@ namespace cbs
 
         const std::string case_name =
             case_name_from_local_path(rank_local_case_name);
+
+        const char* archive = std::getenv("CBS3D_H5_OUTPUT");
+        if (archive && std::string(archive) == "1")
+        {
+#ifdef CBS3D_USE_HDF5
+            try {
+                native_archive::write(s, case_output_directory(case_name).string(), iteration);
+            } catch (const std::exception& e) {
+                std::cerr << "Native archive failure on rank " << s.mpi_rank
+                          << ": " << e.what() << std::endl;
+                MPI_Abort(MPI_COMM_WORLD, 1);
+                throw;
+            }
+            s.output_iterations.push_back(iteration);
+            s.output_times.push_back(s.cfg.rtime);
+            return;
+#else
+            throw std::runtime_error("CBS3D_H5_OUTPUT requires CBS3D_ENABLE_HDF5=ON");
+#endif
+        }
 
         write_piece(s, case_name, iteration);
 

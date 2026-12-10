@@ -7,6 +7,7 @@ project(CBS3D LANGUAGES CXX)
 #==============================================================================
 option(CBS3D_ENABLE_OPENMP "Enable OpenMP shared-memory parallelism" ON)
 option(CBS3D_ENABLE_MPI "Build the MPI distributed application" OFF)
+option(CBS3D_ENABLE_HDF5 "Enable lossless native FEM output" OFF)
 option(CBS3D_ENABLE_PETSC "Enable the PETSc pressure-solver path" OFF)
 option(CBS3D_BUILD_TESTS "Build the verification and regression tests" OFF)
 option(
@@ -219,6 +220,19 @@ if (CBS3D_ENABLE_MPI)
         ${CBS3D_APPLICATION_TARGET}
         PRIVATE CBS3D_USE_MPI=1
     )
+endif()
+
+#==============================================================================
+# Optional HDF5 archive (rank-zero writer; no parallel filter requirement)
+#==============================================================================
+if (CBS3D_ENABLE_HDF5)
+    if (NOT CBS3D_ENABLE_MPI)
+        message(FATAL_ERROR "Native HDF5 archive requires MPI")
+    endif()
+    find_package(HDF5 REQUIRED COMPONENTS CXX)
+    target_include_directories(${CBS3D_APPLICATION_TARGET} PRIVATE ${HDF5_INCLUDE_DIRS})
+    target_link_libraries(${CBS3D_APPLICATION_TARGET} PRIVATE ${HDF5_LIBRARIES})
+    target_compile_definitions(${CBS3D_APPLICATION_TARGET} PRIVATE CBS3D_USE_HDF5=1)
 endif()
 
 #==============================================================================
