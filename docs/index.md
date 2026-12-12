@@ -5,9 +5,13 @@ html_theme.sidebar_secondary.remove: true
 # CBS3D
 
 ::::{div} cbs-hero
-```{image} _static/cbs3d-logo-colour.png
+```{image} _static/cbs3d-logo-light.svg
 :alt: CBS3D
-:class: dark-light
+:class: only-light cbs-hero-logo
+```
+```{image} _static/cbs3d-logo-dark.svg
+:alt: CBS3D
+:class: only-dark cbs-hero-logo
 ```
 
 :::{div} cbs-tagline

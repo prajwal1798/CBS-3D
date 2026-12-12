@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/_static/cbs3d-logo-colour.png" alt="CBS3D" width="640">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/_static/cbs3d-logo-dark.svg">
+    <img src="docs/_static/cbs3d-logo-light.svg" alt="CBS3D" width="420">
+  </picture>
 </p>
 
 <p align="center">
