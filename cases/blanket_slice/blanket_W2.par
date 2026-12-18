@@ -16,7 +16,7 @@
 #   OUTLETS  : BC 520, 0 Pa GAUGE
 #   HEATING  : AS L2 (ONE FIFTH OF DEMO NOMINAL): 1.0e5 W/m2 ON BC 532 AND
 #              1.6e6 exp(-d/0.15 m) W/m3 IN THE EUROFER
-#   START    : FROM REST (istart 0); RSM RESTART IS NOT YET IMPLEMENTED
+#   START    : FROM REST, OR A NATIVE CHECKPOINT / VTU OF A W2 RUN
 # LINES STARTING WITH # ARE COMMENTS.
 # ================================
 Pressure Field Solver (1 - Conjugate Gradient, 3 - PETSc AMG)

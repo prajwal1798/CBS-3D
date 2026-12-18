@@ -96,7 +96,7 @@ shift
 # ================================
 stage_par() {
     local f="$SRC/blanket_$1.par"
-    [[ -s "$f" ]] || { echo "ERROR: UNKNOWN STAGE '$1' (NO $f); USE L0, L1, L1T, L2, L2P OR W2" >&2; exit 1; }
+    [[ -s "$f" ]] || { echo "ERROR: UNKNOWN STAGE '$1' (NO $f); USE L0, L1, L1T, L2, L2P, W2 OR W2P" >&2; exit 1; }
     echo "$f"
 }
 
@@ -301,6 +301,11 @@ pulse|pulse-resume)
         echo "RESUME : $CK ($(grep physical_time "$CK/restart_manifest.txt" 2>/dev/null))"
     fi
     unset CBS3D_STEADY_ENERGY CBS3D_AVERAGE_START_TIME CBS3D_AVERAGE_START_ITERATION
+    # PULSE_STAGE=W2P: THE WCLL TURBULENT PULSE (RUN_DIR A W2 RUN); THE SPLIT
+    # INTERFACE TEMPERATURE OF THE CHT WALL TREATMENT IS FOR STEADY RUNS ONLY.
+    PSTAGE="${PULSE_STAGE:-L2P}"
+    stage_env "$PSTAGE"
+    [[ "$PSTAGE" == W* ]] && export CBS3D_CHT_WALL_SPLIT=0
     export CBS3D_HEAT_PULSE_FILE="${CBS3D_HEAT_PULSE_FILE:-$SRC/pulse_600s.txt}"
     export CBS3D_PROBE_FILE="${CBS3D_PROBE_FILE:-$SRC/blanket_probes.txt}"
     export CBS3D_PROBE_DT="${CBS3D_PROBE_DT:-0.01}"
@@ -310,9 +315,9 @@ pulse|pulse-resume)
     echo "PULSE  : $CBS3D_HEAT_PULSE_FILE"
     echo "PROBES : $CBS3D_PROBE_FILE EVERY $CBS3D_PROBE_DT s"
     echo "GRID   : $CBS3D_GRID_DIMS EVERY $CBS3D_GRID_DT s"
-    echo "STAGE  : L2P ($(stage_par L2P)); AFC $CBS3D_TEMPERATURE_AFC; CHECKPOINT EVERY $CBS3D_CHECKPOINT_EVERY"
+    echo "STAGE  : $PSTAGE ($(stage_par "$PSTAGE")); AFC $CBS3D_TEMPERATURE_AFC; CHECKPOINT EVERY $CBS3D_CHECKPOINT_EVERY"
     bash "$T/submit_auto.sh" "$DIR" "$CASE" --sets "$NR" --time 24:00:00 "$@" \
-        --par "$(stage_par L2P)" --matprop "$(run_matprop)"
+        --par "$(stage_par "$PSTAGE")" --matprop "$(run_matprop)"
     echo "THEN   : bash $T/blanket.sh status   (PROBES: output/$CASE/${CASE}_probes.csv IN THE RUN FOLDER)"
     ;;
 

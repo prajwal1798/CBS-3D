@@ -267,11 +267,28 @@ namespace cbs
                 "ReynoldsStressModel - SSG/LRR-omega is implemented in cbs3d_parallel only");
         }
 
-        if (s.cfg.istart > 1)
+        // RESTART: RestartIO HAS ALREADY LOADED R_ij AND omega (NATIVE
+        // CHECKPOINT OR THE VTU OF A turbulence_model 2 RUN).  THEY SURVIVE
+        // THE ALLOCATION BELOW; THE INLET INITIALISATION IS SKIPPED.
+        const bool restart = s.cfg.istart > 1;
+        if (restart && !s.rsm_restored)
         {
             throw std::runtime_error(
-                "ReynoldsStressModel - restart of an SSG/LRR-omega run is not yet "
-                "implemented; start from istart = 1");
+                "ReynoldsStressModel - the restart state holds no Reynolds-stress "
+                "fields (checkpoint or VTU of a turbulence_model 2 run required)");
+        }
+        Array2D<Real> restored_stress;
+        Array1D<Real> restored_omega;
+        if (restart)
+        {
+            if (s.rsm.dim1() != n_stress || s.rsm.dim2() != s.cfg.npoin ||
+                s.rsm_omega.size() != s.cfg.npoin)
+            {
+                throw std::runtime_error(
+                    "ReynoldsStressModel - restored Reynolds-stress fields have the wrong size");
+            }
+            restored_stress = s.rsm;
+            restored_omega = s.rsm_omega;
         }
 
         allocate(s);
@@ -459,7 +476,8 @@ namespace cbs
         const Real inherited_total = allreduce_sum(s, inherited);
 
         // FRESH START: THE INLET STATE EVERYWHERE, THEN THE STRONG VALUES.
-        for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
+        // RESTART: THE LOADED FIELDS, THEN THE STRONG VALUES.
+        for (Int ip = 1; ip <= s.cfg.npoin && !restart; ++ip)
         {
             for (Int comp = 1; comp <= 3; ++comp)
             {
@@ -470,6 +488,30 @@ namespace cbs
                 s.rsm(comp, ip) = 0.0;
             }
             s.rsm_omega(ip) = s.rsm_inlet_omega;
+        }
+
+        if (restart)
+        {
+            for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
+            {
+                for (Int comp = 1; comp <= n_stress; ++comp)
+                {
+                    const Real value = restored_stress(comp, ip);
+                    if (!std::isfinite(value))
+                    {
+                        throw std::runtime_error(
+                            "ReynoldsStressModel - non-finite restored Reynolds stress");
+                    }
+                    s.rsm(comp, ip) = value;
+                }
+                const Real omega = restored_omega(ip);
+                if (!std::isfinite(omega) || !(omega > 0.0))
+                {
+                    throw std::runtime_error(
+                        "ReynoldsStressModel - restored omega must be positive and finite");
+                }
+                s.rsm_omega(ip) = omega;
+            }
         }
 
         updateWallFunctionState(s);
@@ -523,6 +565,7 @@ namespace cbs
                 << "  SSG/LRR-omega Reynolds-stress model\n"
                 << "    diffusion                " << (s.cfg.rsm_diffusion == 0 ? "simple gradient" : "generalised gradient") << "\n"
                 << "    momentum split           " << (s.cfg.rsm_momentum_split == 0 ? "timestep only" : "relaxed Boussinesq") << "\n"
+                << "    initial field            " << (restart ? "restored from restart" : "inlet state") << "\n"
                 << "    inlet k / omega          " << s.rsm_inlet_k << " / " << s.rsm_inlet_omega << "\n"
                 << "    k_min / omega_min        " << s.cfg.rsm_k_min << " / " << s.cfg.rsm_omega_min << "\n"
                 << "    wall nodes with inherited d1 " << static_cast<long long>(inherited_total) << "\n"

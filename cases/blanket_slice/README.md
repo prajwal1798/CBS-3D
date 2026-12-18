@@ -107,5 +107,7 @@ bash $T/blanket.sh smoke W2
 bash $T/blanket.sh run W2 --time 48:00:00
 ```
 
-Not yet done: RSM restart (start W2 from rest), validation of the wall
-function against turbulent duct data.
+Restart works for W2 (native checkpoints and VTU import carry the Reynolds
+stresses and omega). A transient (pulse) run from a W2 field needs
+`CBS3D_CHT_WALL_SPLIT=0`. Not yet done: validation of the wall function
+against turbulent duct data.

@@ -189,7 +189,12 @@ $k_{\mathrm{eff}} = k + \rho c_p\nu_t/Pr_t$.
 - Integrate to the wall: first-node $y^+ \lesssim 1$. On coarser meshes the jump between the wall
   ω and the first node is not resolved and ω reaches its floor next to the wall
   (`rsm_clip_omega_floor` in the residual CSV).
-- No restart yet.
+- Restart: native checkpoints store the six stresses and ω (flag bit 4 of the rank file); a legacy
+  VTU import (`CBS3D_RESTART_FORMAT=legacy_vtu`) reads the `reynolds_stress` and `rsm_omega` arrays of a
+  model-2 VTU and fails if they are missing. A restarted run continues bit for bit (with
+  `CBS3D_CHT_WALL_SPLIT=0`; the split interface temperature of steady CHT runs is not checkpointed).
+- Explicit time step: at WCLL velocities the global step is about 40 times smaller than in the
+  laminar slice runs (convective limit), which makes long physical-time runs expensive.
 - The wall function (`wall_treatment 1`) acts on fluid/solid interface faces only.
 
 ### Wall function (`wall_treatment 1`)

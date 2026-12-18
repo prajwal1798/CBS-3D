@@ -295,6 +295,15 @@ namespace cbs
                 flags |= 2U;
             }
 
+            // SSG/LRR-OMEGA FIELDS (SIX STRESSES AND omega) FOLLOW nu_tilde.
+            const bool reynolds_stress_fields =
+                s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2;
+
+            if (reynolds_stress_fields)
+            {
+                flags |= 4U;
+            }
+
             write_binary_value(output, restart_version);
             write_binary_value(output, rank);
             write_binary_value(output, mpi_size);
@@ -337,6 +346,25 @@ namespace cbs
             for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
             {
                 write_binary_value(output, s.nu_tilde(ip));
+            }
+
+            if (reynolds_stress_fields)
+            {
+                if (s.rsm.dim1() != 6 || s.rsm.dim2() != s.cfg.npoin ||
+                    s.rsm_omega.size() != s.cfg.npoin)
+                {
+                    throw std::runtime_error(
+                        "RestartIO Reynolds-stress fields are not allocated");
+                }
+
+                for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
+                {
+                    for (Int component = 1; component <= 6; ++component)
+                    {
+                        write_binary_value(output, s.rsm(component, ip));
+                    }
+                    write_binary_value(output, s.rsm_omega(ip));
+                }
             }
 
             write_binary_value(output, restart_end_marker);
@@ -554,6 +582,17 @@ namespace cbs
                     "RestartIO turbulence setting differs from the checkpoint");
             }
 
+            const bool checkpoint_reynolds_stress = (flags & 4U) != 0U;
+            const bool reynolds_stress_expected =
+                s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2;
+
+            if (checkpoint_reynolds_stress != reynolds_stress_expected)
+            {
+                throw std::runtime_error(
+                    "RestartIO turbulence model differs from the checkpoint "
+                    "(Reynolds-stress fields present in one but not the other)");
+            }
+
             for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
             {
                 const std::int64_t stored_global_id =
@@ -591,6 +630,23 @@ namespace cbs
             for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
             {
                 s.nu_tilde(ip) = read_binary_value<Real>(input);
+            }
+
+            if (checkpoint_reynolds_stress)
+            {
+                s.rsm.resize(6, s.cfg.npoin);
+                s.rsm_omega.resize(s.cfg.npoin);
+
+                for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
+                {
+                    for (Int component = 1; component <= 6; ++component)
+                    {
+                        s.rsm(component, ip) = read_binary_value<Real>(input);
+                    }
+                    s.rsm_omega(ip) = read_binary_value<Real>(input);
+                }
+
+                s.rsm_restored = true;
             }
 
             const std::uint64_t end_marker =
@@ -817,6 +873,42 @@ namespace cbs
             }
 
             s.nu_tilde.fill(0.0);
+
+            // SSG/LRR-OMEGA: THE VTU OF A turbulence_model 2 RUN CARRIES THE
+            // STRESS TENSOR (VTK ORDER XX YY ZZ XY YZ XZ) AND omega.  BOTH ARE
+            // REQUIRED; data_array_payload THROWS WHEN AN ARRAY IS MISSING.
+            if (s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2)
+            {
+                const std::vector<Real> stress =
+                    parse_real_array(
+                        data_array_payload(xml, "reynolds_stress"),
+                        6U * npoin,
+                        "reynolds_stress");
+
+                const std::vector<Real> omega =
+                    parse_real_array(
+                        data_array_payload(xml, "rsm_omega"),
+                        npoin,
+                        "rsm_omega");
+
+                s.rsm.resize(6, s.cfg.npoin);
+                s.rsm_omega.resize(s.cfg.npoin);
+
+                // VTK COMPONENT c -> rsm_index ORDER (R11 R22 R33 R12 R13 R23).
+                static constexpr Int vtk_to_rsm[6] = {1, 2, 3, 4, 6, 5};
+
+                for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
+                {
+                    const std::size_t node = static_cast<std::size_t>(ip - 1);
+                    for (std::size_t c = 0; c < 6U; ++c)
+                    {
+                        s.rsm(vtk_to_rsm[c], ip) = stress[6U * node + c];
+                    }
+                    s.rsm_omega(ip) = omega[node];
+                }
+
+                s.rsm_restored = true;
+            }
 
             RestartIO::LoadResult result;
             result.loaded = true;

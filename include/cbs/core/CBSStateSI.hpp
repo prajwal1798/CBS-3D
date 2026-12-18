@@ -346,6 +346,7 @@ namespace cbs
         Array1D<Real> rsm_omega1;     // omega AT THE OLD LEVEL
         Array1D<Real> rsm_omega_wall; // WALL omega = 60 nu/(beta1 d1^2)
         Array2D<Real> rsm_wall_state; // (8, npoin) WALL-FUNCTION AREA SUMS: WEIGHT, AREA x R_ij, AREA x omega
+        bool rsm_restored = false;    // rsm AND rsm_omega WERE LOADED BY RestartIO
         Array1D<Real> rsm_k;          // NODAL k = R_kk/2 (OUTPUT)
         Array2D<Real> rsm_rhs;        // (7, npoin) EXPLICIT RESIDUAL
         Array2D<Real> rsm_lhs;        // (7, npoin) POINT-IMPLICIT DIAGONAL
