@@ -76,6 +76,25 @@ namespace cbs
             return value;
         }
 
+        Real allreduce_sum(const CBSStateSI& s, Real value)
+        {
+#ifdef CBS3D_USE_MPI
+            if (parallel(s))
+            {
+                Real global = 0.0;
+                if (MPI_Allreduce(&value, &global, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD)
+                    != MPI_SUCCESS)
+                {
+                    throw std::runtime_error("ReynoldsStressModel - MPI_Allreduce failed");
+                }
+                return global;
+            }
+#else
+            (void)s;
+#endif
+            return value;
+        }
+
         Int dNkdx_index(const CBSStateSI& s, const Int ie, const Int dim, const Int a)
         {
             return (ie - 1) * s.cfg.ndim * s.cfg.nep + (dim - 1) * s.cfg.nep + a;
@@ -330,6 +349,67 @@ namespace cbs
         }
 #endif
 
+        // A WALL NODE ALL OF WHOSE ELEMENT NEIGHBOURS LIE ON WALLS (FOR
+        // EXAMPLE ON A CONVEX EDGE OF A COARSE MESH) HAS NO OFF-WALL d1.  IT
+        // TAKES THE SMALLEST d1^2/nu OF THE NEIGHBOURING WALL NODES THAT HAVE
+        // ONE, I.E. THE LOCAL FIRST-LAYER SPACING; THE SWEEP IS REPEATED
+        // (WITH THE SAME MINIMUM REDUCTION) UNTIL EVERY WALL NODE IS SET.
+        const Array1D<Real> own_d1 = d1_over_nu;
+        for (Int sweep = 0; sweep < 20; ++sweep)
+        {
+            Real missing = 0.0;
+            for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
+            {
+                if (s.sa_wall_node(ip) != 0 && s.sa_active_node(ip) != 0 &&
+                    !(d1_over_nu(ip) < 1.0e299))
+                {
+                    missing = 1.0;
+                    break;
+                }
+            }
+            if (allreduce(s, missing, true) == 0.0)
+            {
+                break;
+            }
+
+            Array1D<Real> next = d1_over_nu;
+            for (Int ie = 1; ie <= s.cfg.nelem; ++ie)
+            {
+                if (!is_fluid_element(s, ie))
+                {
+                    continue;
+                }
+                for (Int a = 1; a <= 4; ++a)
+                {
+                    const Int ia = s.intma(a, ie);
+                    if (s.sa_wall_node(ia) == 0 || d1_over_nu(ia) < 1.0e299)
+                    {
+                        continue;
+                    }
+                    for (Int b = 1; b <= 4; ++b)
+                    {
+                        const Int ib = s.intma(b, ie);
+                        if (s.sa_wall_node(ib) != 0 && d1_over_nu(ib) < 1.0e299)
+                        {
+                            next(ia) = std::min(next(ia), d1_over_nu(ib));
+                        }
+                    }
+                }
+            }
+
+            d1_over_nu = next;
+
+#ifdef CBS3D_USE_MPI
+            if (parallel(s))
+            {
+                HaloExchange::minGhostContributionsToOwners(
+                    d1_over_nu, s.partition_metadata, MPI_COMM_WORLD);
+                HaloExchange::broadcastOwnedToGhosts(
+                    d1_over_nu, s.partition_metadata, MPI_COMM_WORLD);
+            }
+#endif
+        }
+
         Int isolated_wall_node = 0;
         for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
         {
@@ -348,9 +428,21 @@ namespace cbs
         if (allreduce(s, static_cast<Real>(isolated_wall_node), true) > 0.0)
         {
             throw std::runtime_error(
-                "ReynoldsStressModel - a fluid wall node has no off-wall neighbour, so "
-                "omega_wall = 60 nu/(beta1 d1^2) is undefined; refine the mesh there");
+                "ReynoldsStressModel - a fluid wall node has no off-wall node within "
+                "20 element layers along the wall, so omega_wall = 60 nu/(beta1 d1^2) "
+                "is undefined");
         }
+
+        Real inherited = 0.0;
+        for (const Int ip : s.owned_nodes)
+        {
+            if (s.sa_wall_node(ip) != 0 && s.sa_active_node(ip) != 0 &&
+                !(own_d1(ip) < 1.0e299))
+            {
+                inherited += 1.0;
+            }
+        }
+        const Real inherited_total = allreduce_sum(s, inherited);
 
         // FRESH START: THE INLET STATE EVERYWHERE, THEN THE STRONG VALUES.
         for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
@@ -398,6 +490,7 @@ namespace cbs
                 << "    momentum split           " << (s.cfg.rsm_momentum_split == 0 ? "timestep only" : "relaxed Boussinesq") << "\n"
                 << "    inlet k / omega          " << s.rsm_inlet_k << " / " << s.rsm_inlet_omega << "\n"
                 << "    k_min / omega_min        " << s.cfg.rsm_k_min << " / " << s.cfg.rsm_omega_min << "\n"
+                << "    wall nodes with inherited d1 " << static_cast<long long>(inherited_total) << "\n"
                 << "    realizability            " << (s.cfg.rsm_realizability == 1 ? "components + eigenvalue projection" : "components") << "\n";
         }
     }
@@ -535,24 +628,7 @@ namespace cbs
                 Real r_mean[4][4] = {};
                 stress_tensor(mean, r_mean);
 
-                Real p_mean[4][4] = {};
-                turbulence::production(r_mean, g, p_mean);
-                const Real p_kk = p_mean[1][1] + p_mean[2][2] + p_mean[3][3];
-
-                // PRESSURE-STRAIN AND DISSIPATION FROM THE ELEMENT MEANS.  AN
-                // ELEMENT WHOSE MEAN k IS BELOW k_min (FOR EXAMPLE A CORNER
-                // TETRAHEDRON WITH ALL NODES ON WALLS) HAS NO DEFINED
-                // ANISOTROPY; THE NONLINEAR SINK/REDISTRIBUTION IS THEN OMITTED
-                // THERE AND ONLY TRANSPORT AND PRODUCTION REMAIN.
-                Real pi[4][4] = {};
-                Real eps = 0.0;
-                if (k_raw >= k_min)
-                {
-                    turbulence::pressureStrain(r_mean, g, omega, c_mu, b, pi);
-                    eps = c_mu * k * omega;
-                }
-
-                // DIFFUSIVITY TENSORS.
+                // DIFFUSIVITY TENSORS FROM THE ELEMENT MEANS.
                 Real k_stress[4][4] = {};
                 Real k_omega[4][4] = {};
                 for (Int i = 1; i <= 3; ++i)
@@ -570,68 +646,80 @@ namespace cbs
                 Real local_rhs[8][5] = {};
                 Real local_lhs[8][5] = {};
 
-                // SIX STRESS EQUATIONS.
-                for (Int comp = 1; comp <= n_stress; ++comp)
+                // TRANSPORT (CONVECTION, CHARACTERISTIC STABILISATION,
+                // DIFFUSION) OF THE SEVEN FIELDS.
+                for (Int row = 1; row <= n_fields; ++row)
                 {
-                    const Int i = comp_i[comp];
-                    const Int j = comp_j[comp];
-                    const bool diagonal = i == j;
-
                     Real transport[5] = {};
-                    ScalarTransportAssembly::residual(e, q[comp], k_stress, transport);
-
-                    // NODAL PRODUCTION: P_ij IS LINEAR IN R, SO THE CONSISTENT
-                    // LOAD OF ITS NODAL VALUES IS EXACT.
-                    Real p_node[5] = {};
+                    ScalarTransportAssembly::residual(
+                        e, q[row], row == omega_row ? k_omega : k_stress, transport);
                     for (Int a = 1; a <= 4; ++a)
                     {
-                        Real r_node[4][4] = {};
-                        Real column[7] = {};
-                        for (Int m = 1; m <= n_stress; ++m)
-                        {
-                            column[m] = q[m][a];
-                        }
-                        stress_tensor(column, r_node);
-                        Real value = 0.0;
-                        for (Int m = 1; m <= 3; ++m)
-                        {
-                            value -= r_node[i][m] * g[j][m] + r_node[j][m] * g[i][m];
-                        }
-                        p_node[a] = value;
-                    }
-
-                    const Real source =
-                        pi[i][j] - (diagonal ? (2.0 / 3.0) * eps : 0.0);
-                    const Real implicit = k_raw >= k_min
-                        ? turbulence::stressImplicitCoefficient(k, omega, p_kk, c_mu, b, diagonal)
-                        : 0.0;
-
-                    for (Int a = 1; a <= 4; ++a)
-                    {
-                        local_rhs[comp][a] =
-                            transport[a]
-                            + liu_nithiarasu::consistent_linear_load(e.volume, p_node, a)
-                            + nodal_volume * source;
-                        local_lhs[comp][a] = nodal_volume * implicit;
+                        local_rhs[row][a] = transport[a];
                     }
                 }
 
-                // omega EQUATION.
+                // CROSS DIFFUSION (sigma_d/omega) max(grad k . grad omega, 0)
+                // IS A PRODUCT OF ELEMENT GRADIENTS AND IS EVALUATED WITH THE
+                // ELEMENT MEAN omega: DIVIDING THE WALL-LAYER GRADIENT BY A
+                // SMALL NODAL omega WOULD AMPLIFY IT WITHOUT BOUND.
+                const Real cross_diffusion = b.sigma_d * std::max(grad_kw, 0.0) / omega;
+
+                // SOURCES BY NODAL QUADRATURE: INTEGRAL N_a S dV = S(phi_a) V/4,
+                // WITH THE ELEMENT VELOCITY GRADIENT AND F1.  EACH NODE THEREFORE
+                // BALANCES ITS OWN PRODUCTION AGAINST ITS OWN DISSIPATION; AN
+                // ELEMENT MEAN WOULD CARRY THE LARGE WALL omega INTO THE SINKS
+                // OF THE FIRST OFF-WALL NODE AND DRIVE IT NEGATIVE.
+                for (Int a = 1; a <= 4; ++a)
                 {
-                    Real transport[5] = {};
-                    ScalarTransportAssembly::residual(e, q[omega_row], k_omega, transport);
-
-                    const Real source =
-                        b.alpha * (omega / k) * 0.5 * p_kk
-                        - b.beta * omega * omega
-                        + b.sigma_d * std::max(grad_kw, 0.0) / omega;
-                    const Real implicit = 2.0 * b.beta * omega;
-
-                    for (Int a = 1; a <= 4; ++a)
+                    Real column[7] = {};
+                    for (Int m = 1; m <= n_stress; ++m)
                     {
-                        local_rhs[omega_row][a] = transport[a] + nodal_volume * source;
-                        local_lhs[omega_row][a] = nodal_volume * implicit;
+                        column[m] = q[m][a];
                     }
+                    Real r_node[4][4] = {};
+                    stress_tensor(column, r_node);
+
+                    const Real k_node_raw = 0.5 * (column[1] + column[2] + column[3]);
+                    const Real k_a = std::max(k_node_raw, k_min);
+                    const Real w_a = std::max(q[omega_row][a], omega_min);
+
+                    Real p[4][4] = {};
+                    turbulence::production(r_node, g, p);
+                    const Real p_kk = p[1][1] + p[2][2] + p[3][3];
+
+                    // A NODE WITH k BELOW k_min (A WALL NODE, OR A LAMINAR
+                    // REGION) HAS NO DEFINED ANISOTROPY: ONLY PRODUCTION AND
+                    // TRANSPORT ACT THERE.
+                    Real pi[4][4] = {};
+                    Real eps = 0.0;
+                    const bool turbulent = k_node_raw >= k_min;
+                    if (turbulent)
+                    {
+                        turbulence::pressureStrain(r_node, g, w_a, c_mu, b, pi);
+                        eps = c_mu * k_a * w_a;
+                    }
+
+                    for (Int comp = 1; comp <= n_stress; ++comp)
+                    {
+                        const Int i = comp_i[comp];
+                        const Int j = comp_j[comp];
+                        const bool diagonal = i == j;
+                        const Real source =
+                            p[i][j] + pi[i][j] - (diagonal ? (2.0 / 3.0) * eps : 0.0);
+                        const Real implicit = turbulent
+                            ? turbulence::stressImplicitCoefficient(k_a, w_a, p_kk, c_mu, b, diagonal)
+                            : 0.0;
+                        local_rhs[comp][a] += nodal_volume * source;
+                        local_lhs[comp][a] = nodal_volume * implicit;
+                    }
+
+                    const Real source_w =
+                        b.alpha * (w_a / k_a) * 0.5 * p_kk
+                        - b.beta * w_a * w_a
+                        + cross_diffusion;
+                    local_rhs[omega_row][a] += nodal_volume * source_w;
+                    local_lhs[omega_row][a] = nodal_volume * 2.0 * b.beta * w_a;
                 }
 
                 for (Int a = 1; a <= 4; ++a)
@@ -693,12 +781,31 @@ namespace cbs
                 continue;
             }
 
+            // DELTA-FORM UPDATE phi^{n+1} = phi^n + m r / (1 + m C).  FOR THE
+            // POSITIVE FIELDS (R_11, R_22, R_33, omega) A NEGATIVE RESIDUAL IS
+            // ADDITIONALLY SCALED BY 1 + m|r|/phi^n:
+            //
+            //     phi^{n+1} = phi^n (1 + m C) / (1 + m C + m|r|/phi^n) > 0,
+            //
+            // A LOCAL PSEUDO-TIME PRECONDITIONER THAT KEEPS THE FIELD POSITIVE
+            // (THE GALERKIN CONVECTION OF THE STEEP NEAR-WALL omega PROFILE IS
+            // NOT MONOTONE) AND LEAVES THE STEADY STATE r = 0 UNCHANGED.
+            const auto advance_value = [m](const Real old_value, const Real rhs,
+                                           const Real lhs, const bool positive)
+            {
+                Real denominator = 1.0 + m * lhs;
+                if (positive && rhs < 0.0 && old_value > 0.0)
+                {
+                    denominator += m * (-rhs) / old_value;
+                }
+                return old_value + m * rhs / denominator;
+            };
+
             Real r[7] = {};
             for (Int comp = 1; comp <= n_stress; ++comp)
             {
-                const Real old_value = s.rsm1(comp, ip);
-                r[comp] = old_value
-                    + m * s.rsm_rhs(comp, ip) / (1.0 + m * s.rsm_lhs(comp, ip));
+                r[comp] = advance_value(
+                    s.rsm1(comp, ip), s.rsm_rhs(comp, ip), s.rsm_lhs(comp, ip), comp <= 3);
                 if (!std::isfinite(r[comp]) && failed_node == 0)
                 {
                     failed_node = ip;
@@ -706,8 +813,8 @@ namespace cbs
                 }
             }
 
-            Real omega = s.rsm_omega1(ip)
-                + m * s.rsm_rhs(omega_row, ip) / (1.0 + m * s.rsm_lhs(omega_row, ip));
+            Real omega = advance_value(
+                s.rsm_omega1(ip), s.rsm_rhs(omega_row, ip), s.rsm_lhs(omega_row, ip), true);
             if (!std::isfinite(omega) && failed_node == 0)
             {
                 failed_node = ip;

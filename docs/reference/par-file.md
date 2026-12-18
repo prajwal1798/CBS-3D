@@ -101,7 +101,8 @@ each entry gives the value line.
 ## Optional blocks
 
 The optional blocks follow line 46, in any order, each at most once. A label line containing
-`nuclear_heating` starts the heating block; any other label starts the turbulence block. A file
+`nuclear_heating` starts the heating block, a label containing `reynolds_stress` starts the
+Reynolds-stress block, and any other label starts the turbulence block. A file
 that ends after line 46 uses the defaults (laminar flow, no depth-dependent heating). Lines that
 start with `#` or `!` are comments and may appear anywhere.
 
@@ -122,13 +123,39 @@ Spalart-Allmaras switches: sa_use_stilde_limiter sa_implicit_destruction [sa_nu_
 | Value | Meaning |
 |---|---|
 | `turbulence_on` | `1` solves the Spalart–Allmaras equation; needs material mode (line 34 `1 1`). |
-| `turbulence_model` | `0` standard model (fully turbulent form without the trip term); `1` the SA-neg variant, which tolerates negative $\tilde\nu$. |
+| `turbulence_model` | `0` standard model (fully turbulent form without the trip term); `1` the SA-neg variant, which tolerates negative $\tilde\nu$; `2` the SSG/LRR-ω Reynolds-stress model, which also needs the [Reynolds-stress block](par-rsm-block) (`cbs3d_parallel` only). |
 | `turbulent_thermal_diffusivity_on` | `1` adds the turbulent conductivity $\rho c_p \nu_t / Pr_t$ to the fluid. |
 | `sa_inlet_ratio` | Inflow value of the working variable, $\tilde\nu_{in} = r\,\nu$. 3–5 for a fully turbulent inflow. |
 | `sa_prandtl_t` | Turbulent Prandtl number $Pr_t$. |
 | `sa_min_wall_distance sa_min_stilde sa_nu_tilde_floor` | Numerical floors that protect divisions; keep the defaults. |
 | `sa_use_stilde_limiter sa_implicit_destruction` | Read for compatibility. |
 | `sa_nu_tilde_ceiling_ratio` | Optional: stop with an error if $\tilde\nu/\nu$ exceeds this value (a diverging run); default $10^6$, `0` off. |
+
+(par-rsm-block)=
+### SSG/LRR-ω Reynolds-stress model (6 lines)
+
+Required when `turbulence_model` = 2, after the Spalart–Allmaras block, and rejected otherwise.
+The Spalart–Allmaras block is still read: `turbulence_on`, `turbulent_thermal_diffusivity_on`,
+`sa_prandtl_t` and `sa_min_wall_distance` keep their meaning; the other SA values are unused.
+
+```text
+Reynolds_stress: rsm_diffusion rsm_momentum_split rsm_split_theta
+0  0  0.5
+Reynolds_stress inlet: turbulence_intensity eddy_viscosity_ratio reference_velocity
+0.05  10.0  1.0
+Reynolds_stress limits: k_min omega_min wall_treatment realizability
+1.0e-12  1.0e-4  0  1
+```
+
+| Value | Meaning |
+|---|---|
+| `rsm_diffusion` | `0` simple gradient diffusion (TMR SSG/LRR-RSM-w2012-SD); `1` generalised gradient diffusion (Daly–Harlow, TMR w2012). |
+| `rsm_momentum_split` | `0`: momentum diffuses with $\nu$ and $-\nabla\cdot R$; $\nu_t = k/\omega$ only bounds the time step. `1`: relaxed Boussinesq split, $\tau = 2(\nu+\nu_t)S^* - R - 2\nu_t\bar S^*$, which vanishes at a steady state. |
+| `rsm_split_theta` | Relaxation factor $0 < \theta \le 1$ of $\bar S^*$ for split 1. |
+| `turbulence_intensity eddy_viscosity_ratio reference_velocity` | Inlet state: $k = \tfrac32 (Tu\,U_{ref})^2$, $R_{ij} = \tfrac23 k\,\delta_{ij}$, $\omega = k/(r_\mu \nu)$. Also the initial field. No defaults. |
+| `k_min omega_min` | Positive floors of $k$ (below it a node has no anisotropy and only production and transport act) and of $\omega$. |
+| `wall_treatment` | `0` integrate to the wall ($y^+_1 \le 1$): $R_{ij} = 0$, $\omega = 60\nu/(\beta_1 d_1^2)$. The wall function is not yet available. |
+| `realizability` | `0` the TMR component conditions; `1` these followed by the positive semi-definite eigenvalue projection. |
 
 (par-heating-block)=
 ### Depth-dependent volumetric heating (2 + n lines)
