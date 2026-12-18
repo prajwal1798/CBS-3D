@@ -12,6 +12,8 @@ commands and the results obtained so far. Meshes and results are not tracked; ma
 | `nuclear_heating_slab` | Conduction bar with wall flux and depth-dependent volumetric heating against the exact 1D solution (`tools/check_nuclear_slab.py`) |
 | `square_duct_htc` | Laminar heated duct with a conducting wall: heat-transfer coefficient and Nusselt number against the laminar textbook value |
 | `cht_uchannel_check` | Small conjugate case (steel block, one U-channel, mass-flow inlet, wall flux, nuclear heating) that runs in minutes; energy balance with `tools/energy_balance.py` |
+| `square_duct_rsm` | Smoke test of the SSG/LRR-omega Reynolds-stress model (wall-resolved, y+ about 0.8) |
+| `turbulent_duct_cht` | Turbulent heated square duct at WCLL water conditions with the SSG/LRR-omega model and the CHT wall function: friction factor, Nusselt number, log law and secondary flow against textbook correlations (SUNBIRD2 driver `duct_rsm.sh`) |
 | `blanket_slice` | Fusion blanket slice: tapered plate with first wall and four nested U-channels, steady and pulsed heating |
 | `first_wall_fb` | Turbulent helium conjugate heat transfer in first-wall channels with the Spalart–Allmaras and thermal wall models, against a flux-balance model and an FEM reference |
 

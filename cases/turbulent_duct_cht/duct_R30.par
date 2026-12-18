@@ -1,0 +1,86 @@
+# ================================
+# TURBULENT SQUARE DUCT CHT BENCHMARK, CASE R30: Re_Dh = 3e+04
+#   GEOMETRY : duct_turb.geo, WATER 10 x 10 mm (D_h = 10 mm), EUROFER WALL
+#              2 mm, L = 0.40 m = 40 D, FLOW +x
+#   COOLANT  : WCLL WATER, CONSTANT PROPERTIES AT 15.5 MPa / 311.5 C (IAPWS-97):
+#              rho 701.3, cp 5795, k 0.5448, mu 8.3946e-5 -> Pr = 0.893
+#              (duct_wcll.matprop, ID 0); EUROFER97 (ID 1)
+#   INLET    : BC 511, MASS FLOW 2.518380e-02 kg/s -> U_b = 0.3591 m/s, 568.15 K,
+#              UNIFORM; RSM Tu = 5 %, nu_t/nu = 10
+#   OUTLET   : BC 520, 0 Pa GAUGE
+#   HEATING  : q'' = 1.0e5 W/m2 ON THE 4 OUTER STEEL FACES (BC 532), NO
+#              NUCLEAR SOURCE; STEEL END FACES ADIABATIC (BC 530)
+#   MODEL    : SSG/LRR-OMEGA (turbulence_model 2), CHT WALL FUNCTION
+#              (wall_treatment 1; NEEDS CBS3D_CHT_WALL_TREATMENT=1, NOT WITH
+#              CBS3D_TEMPERATURE_AFC), Pr_t = 0.9
+#   STEADY   : LOCAL TIME STEPPING, FLOW + ENERGY TOGETHER (AS BLANKET W2);
+#              STOPS ON RelU < 1e-8 AND RelT < 1e-9 AFTER 10000 ITERATIONS,
+#              AT MOST 200000; VTU EVERY 20000 ITERATIONS AND AT THE END
+#   REFERENCE: PETUKHOV f, GNIELINSKI AND DITTUS-BOELTER Nu, LOG LAW
+#              (tools/duct_benchmark.py)
+# LINES STARTING WITH # ARE COMMENTS.
+# ================================
+Pressure Field Solver (1 - Conjugate Gradient, 3 - PETSc AMG)
+3
+Restart from prior run (0 - NO, 1 - YES)
+0
+Energy Calculation Desired (0 - NO, 1 - YES)
+1
+Free stream values - Ux Uy Uz P T
+0.0  0.0  0.0  0.0  568.15
+ntime transient_on dtfixed dtfix iwrite
+200000  0  0  1.0e-3  1000000
+csafm theta1
+0.50  1.00
+CBS3D timestep controls: cbs_scheme ilots htype step2_check rem_deltp beta_opt dtfix_end csafm2 epsilon1 deltr
+1  1  1  0  0  1  0  2.0  1.0e-6  1.0e20
+Re Pr Ra Ri
+30000.0  0.89  0.0  0.0
+Convection Type (1 - Natural, 0 - Mixed/Forced)
+0
+pnode - Node in domain for Pressure BC if no other Pressure BCs exist
+1
+Output Controls - write_output write_time_output time_output_interval end_rtime
+0  0.0  0.0  0.0
+Conjugate Gradient Convergence Tolerances - relToler absToler
+1.0e-8  1.0e-14
+Steady State Convergence Tolerances - vel_check l2norm_vel temp_check l2norm_temp
+1  1.0e-8  1  1.0e-9
+Output Formats - paraview_output tecplot_output nusselt_calc nusselt_flag
+0  0  0  0
+Run Time Adjustable Option
+0
+alpha_sf k_ratio source_solid heat_flux_bc
+1.0  1.0  0.0  1.0e5
+Dimensional controls: dimensional_mode material_properties_enabled mass_flow_inlet_enabled
+1  1  1
+Reference and inlet/outlet data: p_ref model_depth inlet_mass_flow_rate inlet_density inlet_temperature outlet_pressure_gauge
+0.0  1.0  2.518380e-02  701.3  568.15  0.0
+Prescribed inlet velocity: inlet_u inlet_v inlet_w
+0.0  0.0  0.0
+Nusselt reference data: nusselt_Tinf nusselt_Tref nusselt_diameter
+568.15  568.15  0.010
+Pressure CG controls: cg_preconditioner cg_conv_test cg_max_iter l2norm_pres_tolerance
+1  3  2000  0.0
+CBS3D output/monitor controls: residual_log_enabled residual_log_every console_log_every live_residual_plot vtu_output_enabled vtu_output_every_iterations vtu_output_every_sim_time write_boundary_debug_arrays steady_min_iterations
+1  10  500  0  1  20000  0.0  0  10000
+Artificial diffusion control: art_diff
+0
+Nuclear heating: nuclear_heating_on x0 y0 z0 nx ny nz nprofiles
+0  0.0  0.0  0.0  0.0  -1.0  0.0  1
+Nuclear heating profiles: material_id A_W_per_m3 lambda_m
+1  0.0  0.15
+Spalart-Allmaras controls: turbulence_on turbulence_model turbulent_thermal_diffusivity_on
+1  2  1
+Spalart-Allmaras inlet and thermal controls: sa_inlet_ratio sa_prandtl_t
+3.0  0.90
+Spalart-Allmaras numerical floors: sa_min_wall_distance sa_min_stilde sa_nu_tilde_floor
+1.0e-14  1.0e-14  0.0
+Spalart-Allmaras switches: sa_use_stilde_limiter sa_implicit_destruction
+1  1
+Reynolds_stress: rsm_diffusion rsm_momentum_split rsm_split_theta
+0  0  0.5
+Reynolds_stress inlet: turbulence_intensity eddy_viscosity_ratio reference_velocity
+0.05  10.0  0.3591
+Reynolds_stress limits: k_min omega_min wall_treatment realizability
+1.0e-12  1.0e-4  1  1
