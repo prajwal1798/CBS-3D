@@ -25,6 +25,7 @@
 #include "cbs/assembly/ScalarTransportAssembly.hpp"
 #include "cbs/boundary/DistributedSymmetry.hpp"
 #include "cbs/parallel/HaloExchange.hpp"
+#include "cbs/turbulence/CHTWallModelCoupling.hpp"
 #include "cbs/turbulence/SSGLRROmega.hpp"
 
 #ifdef CBS3D_USE_MPI
@@ -220,6 +221,7 @@ namespace cbs
         s.rsm_omega.resize(npoin);
         s.rsm_omega1.resize(npoin);
         s.rsm_omega_wall.resize(npoin);
+        s.rsm_wall_state.resize(8, npoin);
         s.rsm_k.resize(npoin);
         s.rsm_rhs.resize(n_fields, npoin);
         s.rsm_lhs.resize(n_fields, npoin);
@@ -235,6 +237,7 @@ namespace cbs
         s.rsm_omega.fill(0.0);
         s.rsm_omega1.fill(0.0);
         s.rsm_omega_wall.fill(0.0);
+        s.rsm_wall_state.fill(0.0);
         s.rsm_k.fill(0.0);
         s.rsm_rhs.fill(0.0);
         s.rsm_lhs.fill(0.0);
@@ -272,6 +275,17 @@ namespace cbs
         }
 
         allocate(s);
+
+        // WALL FUNCTION: THE STATE COMES FROM THE CHT SPALDING COUPLING, WHICH
+        // MUST BE ACTIVE (CBS3D_CHT_WALL_TREATMENT=1).  NO SILENT FALLBACK TO
+        // THE INTEGRATED WALL CONDITION.
+        if (s.cfg.rsm_wall_treatment == 1 &&
+            !turbulence::CHTWallModelCoupling::enabled(s))
+        {
+            throw std::runtime_error(
+                "ReynoldsStressModel - rsm wall_treatment 1 requires the CHT wall "
+                "treatment (CBS3D_CHT_WALL_TREATMENT=1)");
+        }
 
         const turbulence::SSGLRROmegaConstants c;
 
@@ -458,10 +472,31 @@ namespace cbs
             s.rsm_omega(ip) = s.rsm_inlet_omega;
         }
 
+        updateWallFunctionState(s);
         applyBoundaryValues(s);
 
         s.rsm1 = s.rsm;
         s.rsm_omega1 = s.rsm_omega;
+
+        Real modelled_wall_nodes = 0.0;
+        Real integrated_wall_nodes = 0.0;
+        for (const Int ip : s.owned_nodes)
+        {
+            if (s.sa_wall_node(ip) == 0 || s.sa_active_node(ip) == 0)
+            {
+                continue;
+            }
+            if (s.cfg.rsm_wall_treatment == 1 && s.rsm_wall_state(1, ip) > 0.0)
+            {
+                modelled_wall_nodes += 1.0;
+            }
+            else
+            {
+                integrated_wall_nodes += 1.0;
+            }
+        }
+        modelled_wall_nodes = allreduce_sum(s, modelled_wall_nodes);
+        integrated_wall_nodes = allreduce_sum(s, integrated_wall_nodes);
 
         // RELAXED STRAIN STARTS FROM THE INITIAL VELOCITY FIELD.
         for (Int ie = 1; ie <= s.cfg.nelem; ++ie)
@@ -491,8 +526,34 @@ namespace cbs
                 << "    inlet k / omega          " << s.rsm_inlet_k << " / " << s.rsm_inlet_omega << "\n"
                 << "    k_min / omega_min        " << s.cfg.rsm_k_min << " / " << s.cfg.rsm_omega_min << "\n"
                 << "    wall nodes with inherited d1 " << static_cast<long long>(inherited_total) << "\n"
+                << "    wall treatment           " << (s.cfg.rsm_wall_treatment == 1 ? "log-layer wall function (CHT Spalding u_tau)" : "integrated to the wall") << "\n"
+                << "    wall nodes modelled / integrated " << static_cast<long long>(modelled_wall_nodes) << " / " << static_cast<long long>(integrated_wall_nodes) << "\n"
                 << "    realizability            " << (s.cfg.rsm_realizability == 1 ? "components + eigenvalue projection" : "components") << "\n";
         }
+    }
+
+    // ================================
+    // WALL-FUNCTION STATE FROM THE CURRENT VELOCITY (rsm_wall_treatment 1)
+    // ================================
+    void ReynoldsStressModel::updateWallFunctionState(CBSStateSI& s)
+    {
+        if (s.cfg.rsm_wall_treatment != 1)
+        {
+            return;
+        }
+
+        turbulence::CHTWallModelCoupling::accumulateReynoldsStressWallState(
+            s, s.rsm_wall_state);
+
+#ifdef CBS3D_USE_MPI
+        if (parallel(s))
+        {
+            HaloExchange::sumGhostContributionsToOwners(
+                s.rsm_wall_state, s.partition_metadata, MPI_COMM_WORLD);
+            HaloExchange::broadcastOwnedToGhosts(
+                s.rsm_wall_state, s.partition_metadata, MPI_COMM_WORLD);
+        }
+#endif
     }
 
     // ================================
@@ -518,6 +579,20 @@ namespace cbs
             // THE NODES WHERE THE INLET MEETS A WALL.
             if (s.sa_wall_node(ip) != 0)
             {
+                // WALL FUNCTION ON NODES OF MODELLED (CHT INTERFACE) FACES:
+                // AREA-WEIGHTED LOG-LAYER EQUILIBRIUM STATE.  OTHER WALL NODES
+                // KEEP THE INTEGRATED CONDITION R = 0, omega = omega_wall.
+                const Real weight =
+                    s.cfg.rsm_wall_treatment == 1 ? s.rsm_wall_state(1, ip) : 0.0;
+                if (weight > 0.0)
+                {
+                    for (Int comp = 1; comp <= n_stress; ++comp)
+                    {
+                        s.rsm(comp, ip) = s.rsm_wall_state(comp + 1, ip) / weight;
+                    }
+                    s.rsm_omega(ip) = s.rsm_wall_state(8, ip) / weight;
+                    continue;
+                }
                 for (Int comp = 1; comp <= n_stress; ++comp)
                 {
                     s.rsm(comp, ip) = 0.0;
@@ -914,6 +989,7 @@ namespace cbs
 #endif
 
         updateFields(s);
+        updateWallFunctionState(s);
         applyBoundaryValues(s);
 
         if (symmetry != nullptr)

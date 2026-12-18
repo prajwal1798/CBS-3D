@@ -14,7 +14,10 @@
 #   smoke [STAGE]       300 ITERATIONS ON THE SMALLEST SET (30 MIN LIMIT):
 #                       START-UP, HEAT INPUT, TIME STEP, NO CRASH
 #   run STAGE [OPTS]    STAGE = L0 (FLOW ONLY), L1 (+ WALL FLUX), L2 (+ NUCLEAR
-#                       HEATING), L1T (L1 IN PHYSICAL TIME, FOR TIME AVERAGES).
+#                       HEATING), L1T (L1 IN PHYSICAL TIME, FOR TIME AVERAGES),
+#                       W2 (L2 AT EU-DEMO WCLL WATER CONDITIONS, SSG/LRR-OMEGA
+#                       WITH THE CHT WALL FUNCTION; SETS CBS3D_CHT_WALL_TREATMENT=1,
+#                       CBS3D_TEMPERATURE_AFC=0 AND USES blanket_wcll.matprop).
 #                       PICKS THE LARGEST READY SET THAT FITS THE FREE CORES
 #                       (submit_auto.sh). OPTS: --time T --max N --sets N --dry-run
 #   energy RUN_DIR [L1|L2]  IMPLICIT STEADY ENERGY (WATER + STEEL, ONE PETSc
@@ -70,7 +73,7 @@
 # ================================
 
 set -euo pipefail
-usage() { sed -n '2,59p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 [[ "$#" -ge 1 ]] || usage
 
 source "$HOME/cbs3d_env.sh"
@@ -93,19 +96,32 @@ shift
 # ================================
 stage_par() {
     local f="$SRC/blanket_$1.par"
-    [[ -s "$f" ]] || { echo "ERROR: UNKNOWN STAGE '$1' (NO $f); USE L0, L1, L1T, L2 OR L2P" >&2; exit 1; }
+    [[ -s "$f" ]] || { echo "ERROR: UNKNOWN STAGE '$1' (NO $f); USE L0, L1, L1T, L2, L2P OR W2" >&2; exit 1; }
     echo "$f"
+}
+
+# WCLL STAGES (W*): HOT PRESSURISED WATER (blanket_wcll.matprop) AND THE
+# SSG/LRR-OMEGA MODEL WITH THE CHT WALL FUNCTION.  THE TEMPERATURE LIMITER
+# (ISOTROPIC k_eff) CANNOT BE COMBINED WITH THE KADER WALL TREATMENT AND IS
+# SWITCHED OFF; AT Pr ~ 0.9 THE CELL PECLET NUMBER IS SEVEN TIMES SMALLER.
+MATPROP_BASE="$SRC/blanket.matprop"
+stage_env() {
+    if [[ "$1" == W* ]]; then
+        export CBS3D_CHT_WALL_TREATMENT=1
+        export CBS3D_TEMPERATURE_AFC=0
+        MATPROP_BASE="$SRC/blanket_wcll.matprop"
+    fi
 }
 
 # MATPROP FOR THE RUN: THE CASE COPY, OR ONE WITH EVERY SOLID c_p / CP_SCALE.
 run_matprop() {
     if [[ "$CP_SCALE" == 1 ]]; then
-        echo "$SRC/blanket.matprop"
+        echo "$MATPROP_BASE"
         return
     fi
-    local out="$DIR/blanket_cpscale${CP_SCALE}.matprop"
+    local out="$DIR/$(basename "$MATPROP_BASE" .matprop)_cpscale${CP_SCALE}.matprop"
     awk -v s="$CP_SCALE" 'NR == 1 || /^#/ { print; next }
-        $3 == "solid" { $5 = $5 / s } { print }' "$SRC/blanket.matprop" > "$out"
+        $3 == "solid" { $5 = $5 / s } { print }' "$MATPROP_BASE" > "$out"
     echo "$out"
 }
 
@@ -202,6 +218,7 @@ setup)
 # ================================
 smoke)
     STAGE="${1:-L1}"
+    stage_env "$STAGE"
     PAR="$DIR/smoke_${STAGE}.par"
     # 300 ITERATIONS, NO EARLY STOP, ONE FINAL VTU
     awk '/^#/ { print; next }
@@ -220,8 +237,9 @@ smoke)
 # PRODUCTION RUN
 # ================================
 run)
-    STAGE="${1:?USAGE: blanket.sh run L0|L1|L2 [--time T] [--max N] [--dry-run]}"
+    STAGE="${1:?USAGE: blanket.sh run L0|L1|L2|W2 [--time T] [--max N] [--dry-run]}"
     shift
+    stage_env "$STAGE"
     PAR="$(stage_par "$STAGE")"
     MAT="$(run_matprop)"
     echo "STAGE  : $STAGE  ($PAR)"

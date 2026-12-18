@@ -67,3 +67,45 @@ run only. The steady answer does not depend on the solid c_p; the solid then
 reaches it about 5 times sooner in pseudo-time (the transient is not
 physical). Converged = residuals flat AND `blanket.sh check` reports
 Q_out / Q_in within 2 %.
+
+## WCLL turbulent stage (W2)
+
+`blanket_W2.par` is stage L2 at EU-DEMO WCLL coolant conditions: water at
+15.5 MPa entering at 295 C (568.15 K), constant properties at the mean
+311.5 C (`blanket_wcll.matprop`, IAPWS-97: rho 701.3 kg/m3, cp 5795 J/kg K,
+k 0.5448 W/m K, mu 8.3946e-5 Pa s, Pr 0.89; saturation 344.8 C), and
+1.65 m/s in every channel (0.5227 kg/s in total), the outlet velocity of the
+10-channel WCLL first-wall layout (Edemetti et al. 2020, Table 11; the WCLL
+first-wall channels run at about 1 to 4.5 m/s). Re = 2.1e5 / 1.4e5 / 1.4e5 /
+6.9e4 in channels 1-4. Heating as L2 (one fifth of nominal).
+
+Turbulence: SSG/LRR-omega (`turbulence_model 2`) with the log-layer wall
+function on the fluid/solid interface (`wall_treatment 1`, see
+`docs/theory/turbulence.md`). It needs `CBS3D_CHT_WALL_TREATMENT=1` and
+cannot run with the temperature limiter; `blanket.sh` sets both for any stage
+whose name starts with W and uses `blanket_wcll.matprop`.
+
+First-node y+ (sample height 0.816 h, Blasius u_tau, 1.65 m/s):
+
+| Mesh | Interface size h | y+ ch1 / ch2-3 / ch4 | Tetrahedra |
+|---|---|---|---|
+| `-setnumber hScale 5` (h5) | 0.75 mm | 363 / 382 / 417 | 3.2 M |
+| `-setnumber hScale 5 -setnumber hWallR 0.02` | 0.50 mm | 242 / 255 / 278 | 7.1 M |
+| `-setnumber hScale 5 -setnumber hWallR 0.012` | 0.30 mm | 145 / 153 / 167 | 19.4 M |
+
+The wall function assumes the first node lies in the log layer (y+ about 30
+to 300, and y below about 0.2 of the half-width). On h5 channel 4 has
+Re_tau ~ 1700, so y+ = 417 is at 0.25 of the half-width: use a finer
+interface size.
+
+```bash
+gmsh BlanketSlice_CHT.geo -3 -setnumber hScale 5 -setnumber hWallR 0.02 -format msh2 -o slice_w2.msh
+T=$CBS3D_CODE/jobs/sunbird/templates
+export BLANKET_DIR=$CBS3D_SCRATCH/cases/blanket_wcll   # KEEPS THE LAMINAR h5 CASE UNTOUCHED
+bash $T/blanket.sh setup $CBS3D_SCRATCH/meshes/slice_w2.msh
+bash $T/blanket.sh smoke W2
+bash $T/blanket.sh run W2 --time 48:00:00
+```
+
+Not yet done: RSM restart (start W2 from rest), validation of the wall
+function against turbulent duct data.

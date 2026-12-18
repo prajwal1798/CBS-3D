@@ -502,6 +502,7 @@ if (CBS3D_BUILD_TESTS)
         SOURCES
             tests/CHTWallModelCouplingVerification.cpp
             src/turbulence/CHTWallModelCoupling.cpp
+            src/turbulence/SSGLRROmega.cpp
             src/turbulence/WallModelCoupling.cpp
             src/turbulence/WallTreatment.cpp
             src/assembly/EnergyAssembly.cpp
@@ -565,6 +566,7 @@ if (CBS3D_BUILD_TESTS)
             SOURCES
                 tests/CHTWallModelCouplingMPIVerification.cpp
                 src/turbulence/CHTWallModelCoupling.cpp
+                src/turbulence/SSGLRROmega.cpp
                 src/turbulence/WallModelCoupling.cpp
                 src/turbulence/WallTreatment.cpp
                 src/parallel/HaloExchange.cpp

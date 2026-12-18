@@ -26,6 +26,11 @@
 //   7. STEP 1           R = 0 WITH MODEL 2 REPRODUCES MODEL 0 BIT FOR BIT;
 //                       WITH LINEAR R AND ALL FACES ON THE BOUNDARY THE ADDED
 //                       RESIDUAL EQUALS -(V/4) dR_ij/dx_j (DIVERGENCE THEOREM).
+//   8. WALL FUNCTION    LOG-LAYER STATE: -R12 = u_tau^2, k = u_tau^2/|a12|,
+//                       P_ij + PI_ij - eps_ij = 0 WITH dU/dy = u_tau/(kappa y)
+//                       AND THE WALL omega; FRAME COVARIANCE R' = Q R Q^T;
+//                       POSITIVE DEFINITE; ZERO SLIP GIVES R = 0 AND THE
+//                       VISCOUS omega = 6 nu/(beta1 y^2).
 // ================================
 
 #include "cbs/assembly/MomentumAssembly.hpp"
@@ -593,6 +598,110 @@ namespace
     }
 }
 
+namespace
+{
+    // --------------------------------------------------------------
+    // 8. WALL FUNCTION
+    // --------------------------------------------------------------
+    void verify_wall_function()
+    {
+        const tb::SSGLRROmegaConstants c;
+        const Real u_tau = 0.7;
+        const Real kappa = 0.41;
+        const Real y = 0.01;
+        const Real nu = 1.0e-12;
+
+        // CANONICAL FRAME: t = x, n = y.
+        const Real t0[3] = {1.0, 0.0, 0.0};
+        const Real n0[3] = {0.0, 1.0, 0.0};
+        Real r[7] = {};
+        tb::wallFunctionStress(u_tau, t0, n0, r);
+        const Real k = 0.5 * (r[1] + r[2] + r[3]);
+        check("wall R12 = -u_tau^2", r[tb::rsm_index(1, 2)], -u_tau * u_tau, 1e-14);
+        check("wall k/u_tau^2 = 1/|a12|", k / (u_tau * u_tau), 1.0 / 0.3054805540029093, 1e-13);
+        check("wall R11/u_tau^2", r[1] / (u_tau * u_tau), (0.23973063973063979 + 2.0 / 3.0) / 0.3054805540029093, 1e-13);
+        check("wall R13 = R23 = 0", std::abs(r[5]) + std::abs(r[6]), 0.0, 1e-15);
+
+        // THE STATE IS THE LRR LOG-LAYER EQUILIBRIUM: WITH dU/dy = u_tau/(kappa y)
+        // AND omega = wallFunctionOmega, P_ij + PI_ij - eps_ij = 0.
+        const Real omega = tb::wallFunctionOmega(u_tau, y, nu, kappa, c);
+        check("wall omega log limit", omega,
+              u_tau / (c.c_mu / 0.3054805540029093 * kappa * y), 1e-10);
+        Real rr[4][4] = {};
+        for (Int i = 1; i <= 3; ++i)
+        {
+            for (Int j = 1; j <= 3; ++j)
+            {
+                rr[i][j] = r[tb::rsm_index(i, j)];
+            }
+        }
+        Real g[4][4] = {};
+        g[1][2] = u_tau / (kappa * y);
+        Real p[4][4] = {};
+        Real pi[4][4] = {};
+        tb::production(rr, g, p);
+        tb::pressureStrain(rr, g, omega, c.c_mu, tb::blendedCoefficients(1.0, c), pi);
+        const Real eps = c.c_mu * k * omega;
+        check("wall eps = u_tau^3/(kappa y)", eps, u_tau * u_tau * u_tau / (kappa * y), 1e-9);
+        for (Int i = 1; i <= 3; ++i)
+        {
+            for (Int j = 1; j <= 3; ++j)
+            {
+                const Real balance =
+                    p[i][j] + pi[i][j] - (i == j ? (2.0 / 3.0) * eps : 0.0);
+                check("wall state P + PI - eps = 0", balance / eps, 0.0, 1e-9);
+            }
+        }
+
+        // ROTATED FRAME: R' = Q R Q^T WITH Q = [t n b] (COLUMNS), AND A
+        // NON-UNIT, NON-ORTHOGONAL INPUT TANGENT (RE-ORTHOGONALISED).
+        const Real th = 0.37;
+        const Real ph = -1.1;
+        const Real tq[3] = {std::cos(th) * std::cos(ph), std::sin(th) * std::cos(ph), std::sin(ph)};
+        const Real nq[3] = {-std::sin(th), std::cos(th), 0.0};
+        const Real bq[3] =
+        {
+            tq[1] * nq[2] - tq[2] * nq[1],
+            tq[2] * nq[0] - tq[0] * nq[2],
+            tq[0] * nq[1] - tq[1] * nq[0]
+        };
+        const Real t_in[3] = {3.0 * tq[0] + 0.4 * nq[0], 3.0 * tq[1] + 0.4 * nq[1], 3.0 * tq[2] + 0.4 * nq[2]};
+        Real rq[7] = {};
+        tb::wallFunctionStress(u_tau, t_in, nq, rq);
+        const Real* q[3] = {tq, nq, bq};
+        for (Int i = 1; i <= 3; ++i)
+        {
+            for (Int j = i; j <= 3; ++j)
+            {
+                Real expected = 0.0;
+                for (Int a = 1; a <= 3; ++a)
+                {
+                    for (Int b = 1; b <= 3; ++b)
+                    {
+                        expected += q[a - 1][i - 1] * rr[a][b] * q[b - 1][j - 1];
+                    }
+                }
+                check("wall rotated frame R' = Q R Q^T", rq[tb::rsm_index(i, j)], expected, 1e-13);
+            }
+        }
+
+        Real lambda[4] = {};
+        Real v[4][4] = {};
+        tb::symmetricEigen(rq, lambda, v);
+        check("wall state positive semi-definite",
+              std::min({lambda[1], lambda[2], lambda[3]}) > 0.0 ? 1.0 : 0.0, 1.0, 0.0);
+
+        // NO SLIP VELOCITY: NO STRESS; omega -> VISCOUS SUBLAYER VALUE.
+        Real r0[7] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+        tb::wallFunctionStress(0.0, t0, n0, r0);
+        check("wall R = 0 at u_tau = 0",
+              std::abs(r0[1]) + std::abs(r0[2]) + std::abs(r0[3]) +
+              std::abs(r0[4]) + std::abs(r0[5]) + std::abs(r0[6]), 0.0, 0.0);
+        check("wall omega viscous limit", tb::wallFunctionOmega(0.0, 1e-3, 1e-6, kappa, c),
+              6.0e-6 / (0.075 * 1e-6), 1e-9);
+    }
+}
+
 int main()
 {
     verify_constants();
@@ -602,6 +711,7 @@ int main()
     verify_realizability();
     verify_scalar_residual();
     verify_step1();
+    verify_wall_function();
 
     if (failures != 0)
     {

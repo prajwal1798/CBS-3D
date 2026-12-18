@@ -38,6 +38,8 @@
 
 #include "cbs/core/Types.hpp"
 
+#include <cmath>
+
 namespace cbs
 {
     namespace turbulence
@@ -191,6 +193,56 @@ namespace cbs
             Real r[7],
             bool project_psd,
             Int clips[3]);
+
+        // ================================
+        // WALL-FUNCTION STATE (rsm_wall_treatment 1)
+        //
+        // LOG-LAYER EQUILIBRIUM OF THE OMEGA-SET (LRR) PRESSURE-STRAIN IN
+        // SIMPLE SHEAR, P_ij + PI_ij - eps_ij = 0, SOLVED FOR THE ANISOTROPY
+        // a_ij = R_ij/k - (2/3) delta_ij (VERIFIED IN THE UNIT TEST):
+        //
+        //     a11 = 0.23973063973063979   (STREAMWISE)
+        //     a22 = -0.22895622895622891  (WALL-NORMAL)
+        //     a33 = -(a11 + a22)          (SPANWISE)
+        //     a12 = -0.3054805540029093   (y INTO THE FLUID)
+        //
+        // THE TOTAL SHEAR IN THE LOG LAYER IS u_tau^2, SO -R12 = u_tau^2 AND
+        //
+        //     k = u_tau^2 / |a12|,   R_ij = k (a_ij + (2/3) delta_ij)
+        //
+        // (R11, R22, R33, R12)/u_tau^2 = (2.967, 1.433, 2.147, -1).
+        // WITH eps = C_mu k omega = P = u_tau^3/(kappa y):
+        //
+        //     omega_log = u_tau / (C_mu (k/u_tau^2) kappa y)
+        //               = u_tau / (0.29462 kappa y)
+        //     omega_vis = 6 nu / (beta_1 y^2)
+        //     omega     = sqrt(omega_vis^2 + omega_log^2)
+        //
+        // t IS THE UNIT TANGENT OF THE SAMPLED VELOCITY, n THE UNIT NORMAL
+        // POINTING INTO THE FLUID.  r RECEIVES THE GLOBAL-FRAME TENSOR
+        //     R = k(a+2/3 I) EXPRESSED IN (t, n, b = t x n).
+        // ================================
+        struct LogLayerEquilibrium
+        {
+            Real a11 = 0.23973063973063979;
+            Real a22 = -0.22895622895622891;
+            Real a12 = -0.3054805540029093;
+            Real a33() const { return -(a11 + a22); }
+            Real k_plus() const { return 1.0 / std::abs(a12); }
+        };
+
+        void wallFunctionStress(
+            Real u_tau,
+            const Real t[3],
+            const Real n[3],
+            Real r[7]);
+
+        Real wallFunctionOmega(
+            Real u_tau,
+            Real y,
+            Real nu,
+            Real kappa,
+            const SSGLRROmegaConstants& c);
 
         // EIGENVALUES OF A SYMMETRIC 3 x 3 TENSOR (COMPONENT ORDER OF
         // rsm_index) BY THE JACOBI METHOD, WITH EIGENVECTORS AS COLUMNS OF v.

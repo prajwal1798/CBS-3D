@@ -13,6 +13,7 @@
 #include "cbs/assembly/EnergyAssembly.hpp"
 
 #include "cbs/parallel/HaloExchange.hpp"
+#include "cbs/turbulence/SSGLRROmega.hpp"
 #include "cbs/turbulence/ThermalWallTreatment.hpp"
 #include "cbs/turbulence/WallTreatment.hpp"
 
@@ -284,10 +285,20 @@ namespace cbs
                         "CHTWallModelCoupling - do not enable CBS3D_SA_WALL_TREATMENT and CBS3D_CHT_WALL_TREATMENT together");
                 }
 
-                if (s.cfg.turbulence_on < 1 || s.cfg.turbulence_model != 0)
+                // SPALART-ALLMARAS (turbulence_model 0), OR THE SSG/LRR-OMEGA
+                // MODEL (turbulence_model 2) WITH ITS WALL-FUNCTION BOUNDARY
+                // STATE REQUESTED IN THE reynolds_stress BLOCK.
+                const bool spalart_allmaras =
+                    s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 0;
+                const bool reynolds_stress =
+                    s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2 &&
+                    s.cfg.rsm_wall_treatment == 1;
+
+                if (!spalart_allmaras && !reynolds_stress)
                 {
                     throw std::runtime_error(
-                        "CHTWallModelCoupling - CHT wall treatment requires standard Spalart-Allmaras");
+                        "CHTWallModelCoupling - CHT wall treatment requires standard Spalart-Allmaras, "
+                        "or turbulence_model 2 with rsm wall_treatment 1");
                 }
 
                 if (s.cfg.temp_calc < 1)
@@ -1984,6 +1995,68 @@ namespace cbs
             }
 
             return diagnostics;
+        }
+
+        void CHTWallModelCoupling::accumulateReynoldsStressWallState(
+            const CBSStateSI& s,
+            Array2D<Real>& sums)
+        {
+            if (sums.dim1() != 8 || sums.dim2() != s.cfg.npoin)
+            {
+                throw std::runtime_error(
+                    "CHTWallModelCoupling - Reynolds-stress wall sums must be (8, npoin)");
+            }
+            sums.fill(0.0);
+
+            if (!enabled(s))
+            {
+                return;
+            }
+
+            const SSGLRROmegaConstants constants;
+            const WallTreatmentOptions options = wall_options();
+
+            for (const ModelFace& face : cache.faces)
+            {
+                Real density = 0.0;
+                Real molecular_nu = 0.0;
+                molecular_properties(s, face.parent, density, molecular_nu);
+
+                const WallTreatmentResult wall =
+                    evaluate_momentum_wall(s, face, true);
+
+                // face.normal POINTS OUT OF THE FLUID TETRAHEDRON (INTO THE
+                // SOLID); THE EQUILIBRIUM FRAME NEEDS THE NORMAL INTO THE FLUID.
+                const Real t[3] =
+                {
+                    wall.unit_tangent[0], wall.unit_tangent[1], wall.unit_tangent[2]
+                };
+                const Real n_in[3] =
+                {
+                    -face.normal[0], -face.normal[1], -face.normal[2]
+                };
+
+                Real r[7] = {};
+                wallFunctionStress(wall.friction_velocity, t, n_in, r);
+
+                const Real omega = wallFunctionOmega(
+                    wall.friction_velocity,
+                    face.sample_height,
+                    molecular_nu,
+                    options.kappa,
+                    constants);
+
+                const Real weight = face.area / 3.0;
+                for (const Int ip : face.nodes)
+                {
+                    sums(1, ip) += weight;
+                    for (Int c = 1; c <= 6; ++c)
+                    {
+                        sums(c + 1, ip) += weight * r[c];
+                    }
+                    sums(8, ip) += weight * omega;
+                }
+            }
         }
 
         void CHTWallModelCoupling::prepareThermalStabilityConductivity(

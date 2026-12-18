@@ -1929,11 +1929,11 @@ namespace cbs
                 throw std::runtime_error(
                     "MeshIO::readParameterFile - Reynolds-stress k_min and omega_min must be > 0");
             }
-            if (s.cfg.rsm_wall_treatment != 0)
+            if (s.cfg.rsm_wall_treatment < 0 || s.cfg.rsm_wall_treatment > 1)
             {
                 throw std::runtime_error(
                     "MeshIO::readParameterFile - Reynolds-stress wall_treatment must be 0 "
-                    "(integrate to the wall); the wall function is not yet validated");
+                    "(integrate to the wall) or 1 (wall function on CHT interface faces)");
             }
             if (s.cfg.rsm_realizability < 0 || s.cfg.rsm_realizability > 1)
             {

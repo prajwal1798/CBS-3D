@@ -189,7 +189,44 @@ $k_{\mathrm{eff}} = k + \rho c_p\nu_t/Pr_t$.
 - Integrate to the wall: first-node $y^+ \lesssim 1$. On coarser meshes the jump between the wall
   ω and the first node is not resolved and ω reaches its floor next to the wall
   (`rsm_clip_omega_floor` in the residual CSV).
-- No restart yet; no wall function yet.
+- No restart yet.
+- The wall function (`wall_treatment 1`) acts on fluid/solid interface faces only.
+
+### Wall function (`wall_treatment 1`)
+
+On the fluid/solid interface the CHT wall treatment (`CBS3D_CHT_WALL_TREATMENT=1`) replaces no-slip by
+impermeability plus the Spalding wall shear, and the wall heat flux by the Kader law. The friction
+velocity $u_\tau$ of each interface face comes from the velocity at the opposite node of its fluid
+tetrahedron, at height $y_P = 3V/A$. The Reynolds-stress model then takes its wall-node state from the
+log-layer equilibrium of its own ω-set (LRR) pressure-strain in simple shear,
+$P_{ij} + \Pi_{ij} - \varepsilon_{ij} = 0$, whose anisotropy is
+
+$$
+a_{11} = 0.23973,\quad a_{22} = -0.22896,\quad a_{33} = -(a_{11}+a_{22}),\quad a_{12} = -0.30548 .
+$$
+
+With the log-layer total shear $-R_{12} = u_\tau^2$:
+
+$$
+k = \frac{u_\tau^2}{|a_{12}|} = 3.274\,u_\tau^2,\qquad
+R_{ij} = k\left(a_{ij} + \tfrac{2}{3}\delta_{ij}\right),\qquad
+\frac{(R_{tt}, R_{nn}, R_{bb}, R_{tn})}{u_\tau^2} = (2.967,\ 1.433,\ 2.147,\ -1),
+$$
+
+in the frame of the sampled tangential velocity $t$, the normal into the fluid $n$ and $b = t\times n$.
+With $\varepsilon = C_\mu k\omega = u_\tau^3/(\kappa y)$:
+
+$$
+\omega_{\log} = \frac{u_\tau}{C_\mu (k/u_\tau^2)\,\kappa\, y_P} = \frac{u_\tau}{0.2946\,\kappa\, y_P},\qquad
+\omega_{\mathrm{vis}} = \frac{6\nu}{\beta_1 y_P^2},\qquad
+\omega = \sqrt{\omega_{\mathrm{vis}}^2 + \omega_{\log}^2},
+$$
+
+with κ the Spalding value (0.41, `CBS3D_WALL_KAPPA`). Each face adds $A/3$ times its state to its three
+nodes; the nodal value is the area-weighted mean, a convex combination of positive semi-definite
+tensors and therefore realizable at edges and corners. The Reynolds-stress traction is not added on
+interface faces (they are interior faces of the full mesh), so the wall traction is the Spalding shear
+alone. The state is the log-layer one: use first-node $y^+$ of about 30 to 300.
 - RANS: corner vortices in straight ducts are typically under-predicted in peak magnitude; unsteady
   separation after sharp U-turns is outside the model.
 

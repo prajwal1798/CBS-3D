@@ -154,7 +154,7 @@ Reynolds_stress limits: k_min omega_min wall_treatment realizability
 | `rsm_split_theta` | Relaxation factor $0 < \theta \le 1$ of $\bar S^*$ for split 1. |
 | `turbulence_intensity eddy_viscosity_ratio reference_velocity` | Inlet state: $k = \tfrac32 (Tu\,U_{ref})^2$, $R_{ij} = \tfrac23 k\,\delta_{ij}$, $\omega = k/(r_\mu \nu)$. Also the initial field. No defaults. |
 | `k_min omega_min` | Positive floors of $k$ (below it a node has no anisotropy and only production and transport act) and of $\omega$. |
-| `wall_treatment` | `0` integrate to the wall ($y^+_1 \le 1$): $R_{ij} = 0$, $\omega = 60\nu/(\beta_1 d_1^2)$. The wall function is not yet available. |
+| `wall_treatment` | `0` integrate to the wall ($y^+_1 \le 1$): $R_{ij} = 0$, $\omega = 60\nu/(\beta_1 d_1^2)$. `1` log-layer wall function on fluid/solid (CHT) interface faces; requires `CBS3D_CHT_WALL_TREATMENT=1` and the energy equation, first-node $y^+$ about 30 to 300. Wall nodes not on an interface face keep condition `0`. |
 | `realizability` | `0` the TMR component conditions; `1` these followed by the positive semi-definite eigenvalue projection. |
 
 (par-heating-block)=

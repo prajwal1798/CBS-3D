@@ -60,6 +60,11 @@ namespace cbs
         // DELTA-FORM NODAL UPDATE AND REALIZABILITY ON OWNED NODES.
         static void updateFields(CBSStateSI& s);
 
+        // WALL-FUNCTION AREA SUMS (rsm_wall_state) FROM THE CHT SPALDING
+        // COUPLING AND THE CURRENT VELOCITY, COMPLETED ACROSS RANKS.  NO-OP
+        // UNLESS rsm_wall_treatment = 1.
+        static void updateWallFunctionState(CBSStateSI& s);
+
         // STRONG WALL, INLET AND INACTIVE-NODE VALUES ON EVERY LOCAL NODE.
         static void applyBoundaryValues(CBSStateSI& s);
 

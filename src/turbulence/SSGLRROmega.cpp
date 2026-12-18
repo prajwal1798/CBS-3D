@@ -338,5 +338,98 @@ namespace cbs
                 }
             }
         }
+
+        // ================================
+        // WALL-FUNCTION STATE
+        // ================================
+        void wallFunctionStress(
+            const Real u_tau,
+            const Real t[3],
+            const Real n[3],
+            Real r[7])
+        {
+            if (!(u_tau >= 0.0) || !std::isfinite(u_tau))
+            {
+                throw std::runtime_error(
+                    "wallFunctionStress - u_tau must be non-negative and finite");
+            }
+
+            // ORTHONORMAL FRAME (t, n, b): n IS KEPT, t IS RE-ORTHOGONALISED.
+            Real nn[3] = {n[0], n[1], n[2]};
+            const Real n_norm = std::sqrt(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]);
+            if (!(n_norm > 0.0))
+            {
+                throw std::runtime_error("wallFunctionStress - zero wall normal");
+            }
+            for (Real& v : nn)
+            {
+                v /= n_norm;
+            }
+
+            const Real tn = t[0] * nn[0] + t[1] * nn[1] + t[2] * nn[2];
+            Real tt[3] = {t[0] - tn * nn[0], t[1] - tn * nn[1], t[2] - tn * nn[2]};
+            const Real t_norm = std::sqrt(tt[0] * tt[0] + tt[1] * tt[1] + tt[2] * tt[2]);
+
+            for (Int c = 1; c <= 6; ++c)
+            {
+                r[c] = 0.0;
+            }
+            if (u_tau == 0.0 || !(t_norm > 1.0e-12))
+            {
+                // NO TANGENTIAL SLIP: NO WALL SHEAR AND NO WALL TURBULENCE.
+                return;
+            }
+            for (Real& v : tt)
+            {
+                v /= t_norm;
+            }
+            const Real bb[3] =
+            {
+                tt[1] * nn[2] - tt[2] * nn[1],
+                tt[2] * nn[0] - tt[0] * nn[2],
+                tt[0] * nn[1] - tt[1] * nn[0]
+            };
+
+            const LogLayerEquilibrium eq;
+            const Real k = eq.k_plus() * u_tau * u_tau;
+            const Real r_tt = k * (eq.a11 + 2.0 / 3.0);
+            const Real r_nn = k * (eq.a22 + 2.0 / 3.0);
+            const Real r_bb = k * (eq.a33() + 2.0 / 3.0);
+            const Real r_tn = k * eq.a12;
+
+            for (Int i = 1; i <= 3; ++i)
+            {
+                for (Int j = i; j <= 3; ++j)
+                {
+                    const Size a = static_cast<Size>(i - 1);
+                    const Size b = static_cast<Size>(j - 1);
+                    r[rsm_index(i, j)] =
+                        r_tt * tt[a] * tt[b] +
+                        r_nn * nn[a] * nn[b] +
+                        r_bb * bb[a] * bb[b] +
+                        r_tn * (tt[a] * nn[b] + nn[a] * tt[b]);
+                }
+            }
+        }
+
+        Real wallFunctionOmega(
+            const Real u_tau,
+            const Real y,
+            const Real nu,
+            const Real kappa,
+            const SSGLRROmegaConstants& c)
+        {
+            if (!(y > 0.0) || !(nu > 0.0) || !(kappa > 0.0) ||
+                !(u_tau >= 0.0) || !std::isfinite(u_tau))
+            {
+                throw std::runtime_error(
+                    "wallFunctionOmega - invalid u_tau, y, nu or kappa");
+            }
+
+            const LogLayerEquilibrium eq;
+            const Real omega_vis = 6.0 * nu / (c.beta_w * y * y);
+            const Real omega_log = u_tau / (c.c_mu * eq.k_plus() * kappa * y);
+            return std::sqrt(omega_vis * omega_vis + omega_log * omega_log);
+        }
     }
 }

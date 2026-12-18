@@ -105,6 +105,25 @@ namespace cbs
             static CHTWallMomentumDiagnostics addMomentumWallFlux(
                 CBSStateSI& s);
 
+            // SSG/LRR-OMEGA WALL-FUNCTION STATE (turbulence_model 2,
+            // rsm_wall_treatment 1).  FOR EVERY MODELLED FACE THE SPALDING
+            // u_tau OF ITS SAMPLE NODE (CURRENT VELOCITY) GIVES THE LOG-LAYER
+            // EQUILIBRIUM STRESS IN THE FACE FRAME AND omega AT THE SAMPLE
+            // HEIGHT (wallFunctionStress / wallFunctionOmega).  THE FACE ADDS
+            // A/3 TIMES THESE TO ITS THREE NODES:
+            //
+            //     sums(1)    AREA WEIGHT
+            //     sums(2-7)  AREA x R_ij (rsm_index ORDER)
+            //     sums(8)    AREA x omega
+            //
+            // sums HAS SHAPE (8, npoin) AND IS OVERWRITTEN.  THE CALLER SUMS
+            // GHOST CONTRIBUTIONS TO OWNERS AND DIVIDES BY THE WEIGHT; A
+            // CONVEX COMBINATION OF POSITIVE SEMI-DEFINITE TENSORS STAYS
+            // REALIZABLE AT EDGES AND CORNERS.
+            static void accumulateReynoldsStressWallState(
+                const CBSStateSI& s,
+                Array2D<Real>& sums);
+
             // RECONSTRUCT ORDINARY SA TURBULENT CONDUCTIVITY AND PLACE A
             // CONSERVATIVE WALL-NORMAL STABILITY BOUND IN k_eff_e BEFORE THE
             // EXPLICIT timestep/energy STAGE.

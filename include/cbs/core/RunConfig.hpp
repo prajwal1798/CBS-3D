@@ -357,7 +357,9 @@ namespace cbs
         //
         // rsm_wall_treatment:
         //     0  INTEGRATE TO THE WALL, R_ij = 0, omega = 60 nu/(beta1 d1^2)
-        //     1  WALL FUNCTION (RESERVED; REJECTED UNTIL VALIDATED)
+        //     1  LOG-LAYER WALL FUNCTION ON CHT INTERFACE FACES (REQUIRES
+        //        CBS3D_CHT_WALL_TREATMENT=1): R_ij AND omega AT THE WALL NODES
+        //        FROM THE SPALDING u_tau (SEE SSGLRROmega.hpp)
         Int rsm_diffusion = 0;
         Int rsm_momentum_split = 0;
         Real rsm_split_theta = 0.5;
