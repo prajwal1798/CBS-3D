@@ -103,7 +103,9 @@ setup)
             echo "ERROR: $DIR ALREADY HAS PARTITIONS OR RUNS. setup WOULD DELETE THEM; ADD --force." >&2
             exit 1; }
     fi
-    mkdir -p "$ROOT/geo"
+    # prepare_partitions.sh NEEDS THE FOLDER NOW; THE CONVERSION EMPTIES AND
+    # RECREATES IT, SO ITS LOG GOES ONE LEVEL UP (AS blanket.sh setup).
+    mkdir -p "$ROOT/geo" "$DIR"
     GEO="$ROOT/geo/duct_$MESH.geo"
     sed "s/lcW = {0.0006, Name \"lcW\"}/lcW = {$LCW, Name \"lcW\"}/" "$SRC/duct_turb.geo" > "$GEO"
     grep -q "lcW = {$LCW," "$GEO" || { echo "ERROR: COULD NOT SET lcW IN $GEO" >&2; exit 1; }
