@@ -260,6 +260,85 @@ namespace cbs
             }
         }
 
+        // MIRROR CONDITION FOR A SYMMETRIC SECOND-ORDER TENSOR STORED AS SIX
+        // COMPONENTS (1 R_11, 2 R_22, 3 R_33, 4 R_12, 5 R_13, 6 R_23) IN rows
+        // first..first+5 OF values.  WITH THE TANGENTIAL PROJECTOR P AND THE
+        // NORMAL PROJECTOR N = I - P,
+        //
+        //     R <- P R P + N R N,
+        //
+        // WHICH REMOVES THE MIXED NORMAL-TANGENTIAL COMPONENTS n.R.t (ZERO
+        // SHEAR STRESS ACROSS THE PLANE) AND KEEPS THE TANGENTIAL BLOCK AND
+        // n.R.n.  FOR A PLANE x = const THIS IS R_12 = R_13 = 0.  AT EDGES AND
+        // CORNERS P SPANS THE REMAINING TANGENT SPACE, SO ALL INCIDENT PLANES
+        // ARE MIRRORED AT ONCE.
+        void applyTensorOwned(CBSStateSI& s, Array2D<Real>& values, const Int first) const
+        {
+            if (!ready_)
+            {
+                throw std::runtime_error(
+                    "DistributedSymmetryProjector used before initialise");
+            }
+
+            static constexpr Int component[3][3] =
+            {
+                { 0, 3, 4 },
+                { 3, 1, 5 },
+                { 4, 5, 2 }
+            };
+
+            for (const Int ip : s.owned_nodes)
+            {
+                if (s.node_symmetry(ip) == 0)
+                {
+                    continue;
+                }
+
+                Real r[3][3] = {};
+                Real p[3][3] = {};
+                Real n[3][3] = {};
+                for (Int row = 0; row < 3; ++row)
+                {
+                    for (Int col = 0; col < 3; ++col)
+                    {
+                        r[row][col] = values(first + component[row][col], ip);
+                        p[row][col] = projector_(3 * row + col + 1, ip);
+                        n[row][col] = (row == col ? 1.0 : 0.0) - p[row][col];
+                    }
+                }
+
+                Real out[3][3] = {};
+                for (Int i = 0; i < 3; ++i)
+                {
+                    for (Int j = 0; j < 3; ++j)
+                    {
+                        Real value = 0.0;
+                        for (Int a = 0; a < 3; ++a)
+                        {
+                            for (Int b = 0; b < 3; ++b)
+                            {
+                                value += (p[i][a] * p[j][b] + n[i][a] * n[j][b]) * r[a][b];
+                            }
+                        }
+                        out[i][j] = value;
+                    }
+                }
+
+                for (Int i = 0; i < 3; ++i)
+                {
+                    for (Int j = i; j < 3; ++j)
+                    {
+                        if (!std::isfinite(out[i][j]))
+                        {
+                            throw std::runtime_error(
+                                "DistributedSymmetryProjector produced a non-finite tensor");
+                        }
+                        values(first + component[i][j], ip) = out[i][j];
+                    }
+                }
+            }
+        }
+
     private:
         Array2D<Real> projector_;
         bool ready_ = false;

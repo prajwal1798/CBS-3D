@@ -212,7 +212,7 @@ namespace cbs
             return static_cast<long long>(s.local_to_global_element[index]);
         }
 
-        void write_residual_header(const std::string& case_name)
+        void write_residual_header(const CBSStateSI& s, const std::string& case_name)
         {
             std::ofstream output(
                 residual_file_path(case_name),
@@ -237,7 +237,21 @@ namespace cbs
                 << "cg_iterations,cg_initial_l2,cg_final_l2,"
                 << "cg_relative_l2,cg_max_abs,iteration_wall_seconds,"
                 << "sa_rel,sa_nu_tilde_min,sa_nu_tilde_max,sa_chi_max,"
-                << "sa_nu_t_min,sa_nu_t_max,sa_mu_t_max,sa_mu_eff_max\n";
+                << "sa_nu_t_min,sa_nu_t_max,sa_mu_t_max,sa_mu_eff_max";
+
+            // SSG/LRR-OMEGA COLUMNS ARE APPENDED ONLY FOR turbulence_model = 2,
+            // SO EVERY OTHER CSV IS UNCHANGED.  FOR MODEL 2 sa_rel IS THE
+            // RELATIVE CHANGE OF THE SIX STRESSES AND sa_nu_t/mu_t/mu_eff ARE
+            // FROM nu_t = k/omega.
+            if (s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2)
+            {
+                output
+                    << ",rsm_k_min,rsm_k_max,rsm_omega_min,rsm_omega_max,"
+                    << "rsm_clip_negative_normal,rsm_clip_shear_bound,"
+                    << "rsm_clip_eigenvalue,rsm_clip_omega_floor";
+            }
+
+            output << "\n";
         }
 
         void write_piece(
@@ -625,6 +639,37 @@ namespace cbs
             }
             output << "        </DataArray>\n";
 
+            // SSG/LRR-OMEGA NODAL FIELDS: THE SYMMETRIC REYNOLDS-STRESS TENSOR
+            // (VTK ORDER XX YY ZZ XY YZ XZ), k AND omega.
+            if (s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2)
+            {
+                output << "        <DataArray type=\"Float64\" Name=\"reynolds_stress\" NumberOfComponents=\"6\" format=\"ascii\">\n";
+                for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
+                {
+                    output << "          "
+                           << safe_value(s.rsm(1, ip)) << ' '
+                           << safe_value(s.rsm(2, ip)) << ' '
+                           << safe_value(s.rsm(3, ip)) << ' '
+                           << safe_value(s.rsm(4, ip)) << ' '
+                           << safe_value(s.rsm(6, ip)) << ' '
+                           << safe_value(s.rsm(5, ip)) << '\n';
+                }
+                output << "        </DataArray>\n";
+
+                const char* names[2] = { "rsm_k", "rsm_omega" };
+                const Array1D<Real>* fields[2] = { &s.rsm_k, &s.rsm_omega };
+                for (Int f = 0; f < 2; ++f)
+                {
+                    output << "        <DataArray type=\"Float64\" Name=\"" << names[f]
+                           << "\" NumberOfComponents=\"1\" format=\"ascii\">\n";
+                    for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
+                    {
+                        output << "          " << safe_value((*fields[f])(ip)) << '\n';
+                    }
+                    output << "        </DataArray>\n";
+                }
+            }
+
             output << "        <DataArray type=\"Int32\" Name=\"velocity_bc_type\" NumberOfComponents=\"1\" format=\"ascii\">\n";
             for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
             {
@@ -826,6 +871,12 @@ namespace cbs
             output << "      <PDataArray type=\"UInt8\" Name=\"is_owned\" NumberOfComponents=\"1\"/>\n";
             output << "      <PDataArray type=\"UInt8\" Name=\"vtkGhostType\" NumberOfComponents=\"1\"/>\n";
             output << "      <PDataArray type=\"Int32\" Name=\"node_domain_kind\" NumberOfComponents=\"1\"/>\n";
+            if (s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2)
+            {
+                output << "      <PDataArray type=\"Float64\" Name=\"reynolds_stress\" NumberOfComponents=\"6\"/>\n";
+                output << "      <PDataArray type=\"Float64\" Name=\"rsm_k\" NumberOfComponents=\"1\"/>\n";
+                output << "      <PDataArray type=\"Float64\" Name=\"rsm_omega\" NumberOfComponents=\"1\"/>\n";
+            }
             output << "      <PDataArray type=\"Int32\" Name=\"velocity_bc_type\" NumberOfComponents=\"1\"/>\n";
             output << "      <PDataArray type=\"UInt8\" Name=\"pressure_fixed\" NumberOfComponents=\"1\"/>\n";
             output << "    </PPointData>\n";
@@ -949,7 +1000,7 @@ namespace cbs
 
         if (s.mpi_rank == 0 && s.cfg.residual_log_enabled > 0)
         {
-            write_residual_header(case_name);
+            write_residual_header(s, case_name);
         }
 
         check_mpi(
@@ -1119,8 +1170,22 @@ namespace cbs
             << safe_value(turbulence.nu_t_min) << ','
             << safe_value(turbulence.nu_t_max) << ','
             << safe_value(turbulence.mu_t_max) << ','
-            << safe_value(turbulence.mu_eff_max)
-            << '\n';
+            << safe_value(turbulence.mu_eff_max);
+
+        if (s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2)
+        {
+            output
+                << ',' << safe_value(turbulence.rsm_k_min)
+                << ',' << safe_value(turbulence.rsm_k_max)
+                << ',' << safe_value(turbulence.rsm_omega_min)
+                << ',' << safe_value(turbulence.rsm_omega_max)
+                << ',' << turbulence.rsm_clips[0]
+                << ',' << turbulence.rsm_clips[1]
+                << ',' << turbulence.rsm_clips[2]
+                << ',' << turbulence.rsm_clips[3];
+        }
+
+        output << '\n';
 #else
         (void)s;
         (void)rank_local_case_name;

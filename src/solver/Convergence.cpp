@@ -30,6 +30,7 @@
 // ================================
 
 #include "cbs/solver/Convergence.hpp"
+#include "cbs/turbulence/ReynoldsStressModel.hpp"
 
 #ifdef CBS3D_USE_MPI
 #include <mpi.h>
@@ -392,6 +393,12 @@ namespace cbs
             return 0.0;
         }
 
+        // SSG/LRR-OMEGA: RELATIVE CHANGE OF THE SIX REYNOLDS STRESSES.
+        if (s.cfg.turbulence_model == 2)
+        {
+            return ReynoldsStressModel::residual(s);
+        }
+
         Real delta_sum = 0.0;
         Real value_sum = 0.0;
 
@@ -579,6 +586,20 @@ namespace cbs
         d.mu_eff_max = mu_eff_max;
         d.chi_max = chi_max;
         d.residual = turbulenceResidual(s);
+
+        if (s.cfg.turbulence_model == 2)
+        {
+            const ReynoldsStressModel::Diagnostics r =
+                ReynoldsStressModel::diagnostics(s);
+            d.rsm_k_min = r.k_min;
+            d.rsm_k_max = r.k_max;
+            d.rsm_omega_min = r.omega_min;
+            d.rsm_omega_max = r.omega_max;
+            for (Int i = 0; i < 4; ++i)
+            {
+                d.rsm_clips[i] = s.rsm_clips[i];
+            }
+        }
 
         return d;
     }

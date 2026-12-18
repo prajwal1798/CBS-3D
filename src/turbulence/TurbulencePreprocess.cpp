@@ -3,6 +3,7 @@
 #include "cbs/assembly/SpalartAllmarasAssembly.hpp"
 #include "cbs/boundary/TurbulenceBoundary.hpp"
 #include "cbs/parallel/HaloExchange.hpp"
+#include "cbs/turbulence/ReynoldsStressModel.hpp"
 #include "cbs/turbulence/TurbulenceWallTopology.hpp"
 #include "cbs/turbulence/WallDistance.hpp"
 
@@ -143,6 +144,14 @@ namespace cbs
                 << "    min / max distance       "
                 << stats.min_distance << " / "
                 << stats.max_distance << "\n";
+        }
+
+        // SSG/LRR-OMEGA USES THE SAME CLASSIFICATION AND WALL DISTANCE AND
+        // INITIALISES ITS OWN FIELDS; THE SA WORKING VARIABLE STAYS ZERO.
+        if (s.cfg.turbulence_model == 2)
+        {
+            ReynoldsStressModel::prepare(s);
+            return;
         }
 
         // NATIVE RESTART SAFETY.

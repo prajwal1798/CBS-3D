@@ -301,6 +301,7 @@ namespace cbs
         // turbulence_model:
         //     0  STANDARD SPALART-ALLMARAS MODEL
         //     1  SA-NEG COMPATIBLE BRANCH, RESERVED FOR THE ROBUST VARIANT
+        //     2  SSG/LRR-OMEGA DIFFERENTIAL REYNOLDS-STRESS MODEL
         //
         // turbulent_thermal_diffusivity_on:
         //     0  TURBULENT VISCOSITY AFFECTS MOMENTUM ONLY
@@ -333,6 +334,48 @@ namespace cbs
 
         Int sa_use_stilde_limiter = 1;
         Int sa_implicit_destruction = 1;
+
+        // --------------------------------------------------------------------
+        // SSG/LRR-OMEGA REYNOLDS-STRESS MODEL CONTROLS (turbulence_model = 2)
+        // --------------------------------------------------------------------
+        // READ FROM THE OPTIONAL "reynolds_stress" BLOCK OF THE .par FILE,
+        // WHICH IS REQUIRED WHEN turbulence_model = 2 AND REJECTED OTHERWISE.
+        //
+        // rsm_diffusion:
+        //     0  SIMPLE GRADIENT DIFFUSION (TMR SSG/LRR-RSM-w2012-SD)
+        //     1  GENERALISED GRADIENT DIFFUSION, DALY-HARLOW (TMR w2012)
+        //
+        // rsm_momentum_split (ISOTROPIC EDDY VISCOSITY nu_t = k/omega):
+        //     0  nu_t ENTERS ONLY THE TIMESTEP BOUND; MOMENTUM SEES -div(R)
+        //     1  RELAXED BOUSSINESQ SPLIT
+        //            tau = 2 (nu + nu_t) S*(u^n) - R - 2 nu_t Sbar*,
+        //            Sbar*^n = Sbar*^(n-1) + theta (S*(u^n) - Sbar*^(n-1)),
+        //        WHICH VANISHES AT A STEADY STATE
+        //
+        // INLET: R_ij = (2/3) k delta_ij, k = 1.5 (Tu U_ref)^2,
+        //        omega = k / (r_mu nu).  NO DEFAULTS: THE USER SETS THEM.
+        //
+        // rsm_wall_treatment:
+        //     0  INTEGRATE TO THE WALL, R_ij = 0, omega = 60 nu/(beta1 d1^2)
+        //     1  WALL FUNCTION (RESERVED; REJECTED UNTIL VALIDATED)
+        Int rsm_diffusion = 0;
+        Int rsm_momentum_split = 0;
+        Real rsm_split_theta = 0.5;
+        Real rsm_inlet_intensity = -1.0;
+        Real rsm_inlet_viscosity_ratio = -1.0;
+        Real rsm_inlet_reference_velocity = -1.0;
+        Real rsm_k_min = -1.0;
+        Real rsm_omega_min = -1.0;
+        Int rsm_wall_treatment = 0;
+
+        // REALIZABILITY LIMITER AFTER EACH UPDATE:
+        //     0  TMR COMPONENT CONDITIONS (R_aa >= 0, R_ab^2 <= R_aa R_bb)
+        //     1  THE ABOVE FOLLOWED BY A POSITIVE SEMI-DEFINITE EIGENVALUE
+        //        PROJECTION OF THE FULL TENSOR
+        Int rsm_realizability = 1;
+
+        // SET BY THE .par READER WHEN THE reynolds_stress BLOCK IS PRESENT.
+        Int rsm_block_present = 0;
 
         Real nusselt_Tinf = 25.0;
         Real nusselt_Tref = 100.0;

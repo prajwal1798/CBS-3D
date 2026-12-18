@@ -65,6 +65,7 @@ set(CBS3D_CORE_SOURCES
     # work, but do not compile them into the production solver.
     src/assembly/MomentumAssemblyLiu.cpp
     src/assembly/SpalartAllmarasAssemblyLiu.cpp
+    src/assembly/ScalarTransportAssembly.cpp
 
     src/assembly/EnergyAssembly.cpp
     src/assembly/TemperatureAFC.cpp
@@ -76,6 +77,8 @@ set(CBS3D_CORE_SOURCES
     src/turbulence/WallModelCoupling.cpp
     src/turbulence/WallModelHooks.cpp
     src/turbulence/CHTWallModelCoupling.cpp
+    src/turbulence/SSGLRROmega.cpp
+    src/turbulence/ReynoldsStressModel.cpp
 
     src/boundary/TurbulenceBoundary.cpp
 
@@ -522,6 +525,18 @@ if (CBS3D_BUILD_TESTS)
             src/assembly/MomentumAssemblyLiu.cpp
             src/assembly/SpalartAllmarasAssemblyLiu.cpp
             src/turbulence/SpalartAllmaras.cpp
+    )
+
+    #--------------------------------------------------------------------------
+    # SSG/LRR-omega Reynolds-stress model verification
+    #--------------------------------------------------------------------------
+    cbs3d_add_verification(reynolds_stress_verification
+        TEST_NAME reynolds_stress_element
+        SOURCES
+            tests/ReynoldsStressVerification.cpp
+            src/turbulence/SSGLRROmega.cpp
+            src/assembly/ScalarTransportAssembly.cpp
+            src/assembly/MomentumAssemblyLiu.cpp
     )
 
     #--------------------------------------------------------------------------

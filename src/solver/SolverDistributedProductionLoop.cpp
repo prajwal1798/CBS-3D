@@ -36,6 +36,7 @@
 #include "cbs/timestep/TimeStep.hpp"
 #include "cbs/turbulence/CHTWallModelCoupling.hpp"
 #include "cbs/turbulence/TurbulencePreprocess.hpp"
+#include "cbs/turbulence/ReynoldsStressModel.hpp"
 #include "cbs/turbulence/WallModelHooks.hpp"
 
 #include <algorithm>
@@ -1885,7 +1886,11 @@ namespace cbs
                 s_.partition_metadata,
                 MPI_COMM_WORLD);
 
-            if (s_.cfg.turbulence_on > 0)
+            if (s_.cfg.turbulence_on > 0 && s_.cfg.turbulence_model == 2)
+            {
+                ReynoldsStressModel::advance(s_, &symmetry_projector);
+            }
+            else if (s_.cfg.turbulence_on > 0)
             {
                 s_.nu_tilde1 = s_.nu_tilde;
                 Steps::stepSpalartAllmaras(s_);
@@ -2065,7 +2070,21 @@ namespace cbs
                         << "  LTSrefresh=" << s_.cfg.lts_refresh_count;
                 }
 
-                if (s_.cfg.turbulence_on > 0)
+                if (s_.cfg.turbulence_on > 0 && s_.cfg.turbulence_model == 2)
+                {
+                    std::cout
+                        << "  RelRSM=" << turbulence_diagnostics.residual
+                        << "  k=[" << turbulence_diagnostics.rsm_k_min
+                        << "," << turbulence_diagnostics.rsm_k_max << "]"
+                        << "  omega=[" << turbulence_diagnostics.rsm_omega_min
+                        << "," << turbulence_diagnostics.rsm_omega_max << "]"
+                        << "  NuTmax=" << turbulence_diagnostics.nu_t_max
+                        << "  clips=" << turbulence_diagnostics.rsm_clips[0]
+                        << "/" << turbulence_diagnostics.rsm_clips[1]
+                        << "/" << turbulence_diagnostics.rsm_clips[2]
+                        << "/" << turbulence_diagnostics.rsm_clips[3];
+                }
+                else if (s_.cfg.turbulence_on > 0)
                 {
                     std::cout
                         << "  RelSA=" << turbulence_diagnostics.residual

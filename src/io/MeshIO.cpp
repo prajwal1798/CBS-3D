@@ -633,11 +633,92 @@ namespace cbs
         // A FILE THAT ENDS AFTER art_diff KEEPS EVERY DEFAULT, SO ALL OLDER
         // LAMINAR, CHT AND SA PARAMETER FILES ARE READ EXACTLY AS BEFORE.
         //-------------------------------------------------------------------------
+        //-------------------------------------------------------------------------
+        // READS THE SSG/LRR-OMEGA REYNOLDS-STRESS BLOCK.
+        //
+        // THE LABEL LINE HAS ALREADY BEEN READ AND CONTAINS "reynolds_stress".
+        // LAYOUT (COMMENT LINES STARTING WITH # OR ! ARE ALLOWED ANYWHERE):
+        //
+        //     Reynolds_stress: rsm_diffusion rsm_momentum_split rsm_split_theta
+        //     0 0 0.5
+        //     Reynolds_stress inlet: turbulence_intensity eddy_viscosity_ratio reference_velocity
+        //     0.05 10.0 1.0
+        //     Reynolds_stress limits: k_min omega_min wall_treatment realizability
+        //     1.0e-12 1.0e-6 0 1
+        //
+        // EVERY VALUE IS REQUIRED; NONE IS DEFAULTED, SO A RUN NEVER STARTS
+        // FROM AN INLET TURBULENCE LEVEL THAT THE USER DID NOT CHOOSE.
+        //-------------------------------------------------------------------------
+        void read_reynolds_stress_controls_after_label(std::istream& in, CBSStateSI& s)
+        {
+            std::string label;
+            std::string line;
+
+            if (!read_data_line(in, line))
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - missing Reynolds-stress model data line");
+            }
+
+            {
+                std::istringstream iss(line);
+
+                if (!(iss >> s.cfg.rsm_diffusion
+                    >> s.cfg.rsm_momentum_split
+                    >> s.cfg.rsm_split_theta))
+                {
+                    throw std::runtime_error(
+                        "MeshIO::readParameterFile - invalid Reynolds-stress model line; "
+                        "expected rsm_diffusion rsm_momentum_split rsm_split_theta");
+                }
+            }
+
+            if (!read_data_line(in, label) || !read_data_line(in, line))
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - missing Reynolds-stress inlet label or data line");
+            }
+
+            {
+                std::istringstream iss(line);
+
+                if (!(iss >> s.cfg.rsm_inlet_intensity
+                    >> s.cfg.rsm_inlet_viscosity_ratio
+                    >> s.cfg.rsm_inlet_reference_velocity))
+                {
+                    throw std::runtime_error(
+                        "MeshIO::readParameterFile - invalid Reynolds-stress inlet line; "
+                        "expected turbulence_intensity eddy_viscosity_ratio reference_velocity");
+                }
+            }
+
+            if (!read_data_line(in, label) || !read_data_line(in, line))
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - missing Reynolds-stress limits label or data line");
+            }
+
+            {
+                std::istringstream iss(line);
+
+                if (!(iss >> s.cfg.rsm_k_min
+                    >> s.cfg.rsm_omega_min
+                    >> s.cfg.rsm_wall_treatment
+                    >> s.cfg.rsm_realizability))
+                {
+                    throw std::runtime_error(
+                        "MeshIO::readParameterFile - invalid Reynolds-stress limits line; "
+                        "expected k_min omega_min wall_treatment realizability");
+                }
+            }
+        }
+
         void read_optional_trailing_blocks(std::istream& in, CBSStateSI& s)
         {
             std::string label;
             bool have_sa = false;
             bool have_nuclear = false;
+            bool have_rsm = false;
 
             while (read_data_line(in, label))
             {
@@ -651,6 +732,18 @@ namespace cbs
 
                     read_nuclear_heating_controls_after_label(in, s);
                     have_nuclear = true;
+                }
+                else if (lower_label(label).find("reynolds_stress") != std::string::npos)
+                {
+                    if (have_rsm)
+                    {
+                        throw std::runtime_error(
+                            "MeshIO::readParameterFile - Reynolds-stress block given twice");
+                    }
+
+                    read_reynolds_stress_controls_after_label(in, s);
+                    have_rsm = true;
+                    s.cfg.rsm_block_present = 1;
                 }
                 else
                 {
@@ -1781,11 +1874,72 @@ namespace cbs
         // MODEL 1 PRESERVES FINITE NEGATIVE nu_tilde VALUES, USES THE
         // ALLMARAS-JOHNSON-SPALART NEGATIVE BRANCH, AND SUPPLIES ZERO TURBULENT
         // EDDY VISCOSITY TO MOMENTUM WHILE nu_tilde IS NEGATIVE.
-        if (s.cfg.turbulence_model < 0 || s.cfg.turbulence_model > 1)
+        if (s.cfg.turbulence_model < 0 || s.cfg.turbulence_model > 2)
         {
             throw std::runtime_error(
                 "MeshIO::readParameterFile - turbulence_model must be "
-                "0 (Liu/SA-noft2) or 1 (NASA/TMR SA-neg)");
+                "0 (Liu/SA-noft2), 1 (NASA/TMR SA-neg) or 2 (SSG/LRR-omega)");
+        }
+
+        // THE REYNOLDS-STRESS BLOCK AND MODEL 2 REQUIRE EACH OTHER, SO THAT A
+        // BLOCK LEFT IN AN SA FILE CANNOT BE MISTAKEN FOR AN ACTIVE MODEL AND
+        // MODEL 2 NEVER RUNS ON UNSPECIFIED INLET TURBULENCE.
+        if (s.cfg.rsm_block_present > 0 &&
+            !(s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2))
+        {
+            throw std::runtime_error(
+                "MeshIO::readParameterFile - Reynolds-stress block given but "
+                "turbulence_on=1 with turbulence_model=2 is not selected");
+        }
+
+        if (s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2)
+        {
+            if (s.cfg.rsm_block_present < 1)
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - turbulence_model=2 requires the "
+                    "reynolds_stress block after the Spalart-Allmaras block");
+            }
+            if (s.cfg.rsm_diffusion < 0 || s.cfg.rsm_diffusion > 1)
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - rsm_diffusion must be 0 (simple) or 1 (generalised)");
+            }
+            if (s.cfg.rsm_momentum_split < 0 || s.cfg.rsm_momentum_split > 1)
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - rsm_momentum_split must be 0 or 1");
+            }
+            if (!(s.cfg.rsm_split_theta > 0.0) || !(s.cfg.rsm_split_theta <= 1.0))
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - rsm_split_theta must lie in (0, 1]");
+            }
+            if (!(s.cfg.rsm_inlet_intensity >= 0.0) || !std::isfinite(s.cfg.rsm_inlet_intensity) ||
+                !(s.cfg.rsm_inlet_viscosity_ratio > 0.0) || !std::isfinite(s.cfg.rsm_inlet_viscosity_ratio) ||
+                !(s.cfg.rsm_inlet_reference_velocity >= 0.0) || !std::isfinite(s.cfg.rsm_inlet_reference_velocity))
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - Reynolds-stress inlet values must be "
+                    "intensity >= 0, viscosity ratio > 0, reference velocity >= 0");
+            }
+            if (!(s.cfg.rsm_k_min > 0.0) || !(s.cfg.rsm_omega_min > 0.0) ||
+                !std::isfinite(s.cfg.rsm_k_min) || !std::isfinite(s.cfg.rsm_omega_min))
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - Reynolds-stress k_min and omega_min must be > 0");
+            }
+            if (s.cfg.rsm_wall_treatment != 0)
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - Reynolds-stress wall_treatment must be 0 "
+                    "(integrate to the wall); the wall function is not yet validated");
+            }
+            if (s.cfg.rsm_realizability < 0 || s.cfg.rsm_realizability > 1)
+            {
+                throw std::runtime_error(
+                    "MeshIO::readParameterFile - Reynolds-stress realizability must be 0 or 1");
+            }
         }
 
         if (s.cfg.turbulent_thermal_diffusivity_on < 0 ||

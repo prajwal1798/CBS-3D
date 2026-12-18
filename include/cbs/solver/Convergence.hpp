@@ -107,6 +107,13 @@ namespace cbs
             Real mu_eff_max = 0.0;
             Real chi_max = 0.0;
             Real residual = 0.0;
+
+            // SSG/LRR-OMEGA (turbulence_model = 2) ONLY.
+            Real rsm_k_min = 0.0;
+            Real rsm_k_max = 0.0;
+            Real rsm_omega_min = 0.0;
+            Real rsm_omega_max = 0.0;
+            long long rsm_clips[4] = { 0, 0, 0, 0 };
         };
 
         static TurbulenceDiagnostics turbulenceDiagnostics(const CBSStateSI& s);

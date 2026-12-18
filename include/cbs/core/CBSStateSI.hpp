@@ -334,6 +334,34 @@ namespace cbs
         Array1D<Real> k_eff_e;
 
         // --------------------------------------------------------------------
+        // SSG/LRR-OMEGA REYNOLDS-STRESS STATE (turbulence_model = 2 ONLY)
+        // --------------------------------------------------------------------
+        // ALLOCATED BY ReynoldsStressModel::allocate; ZERO-SIZED OTHERWISE, SO
+        // THE LAMINAR AND SA PATHS ARE UNCHANGED.  COMPONENT ORDER OF THE SIX
+        // STRESSES: 1 R_11, 2 R_22, 3 R_33, 4 R_12, 5 R_13, 6 R_23; ROW 7 OF THE
+        // ASSEMBLY ARRAYS IS omega.  R_ij = +<u_i' u_j'> (TMR SIGN).
+        Array2D<Real> rsm;            // (6, npoin) R_ij AT THE NEW LEVEL
+        Array2D<Real> rsm1;           // (6, npoin) R_ij AT THE OLD LEVEL
+        Array1D<Real> rsm_omega;      // omega AT THE NEW LEVEL
+        Array1D<Real> rsm_omega1;     // omega AT THE OLD LEVEL
+        Array1D<Real> rsm_omega_wall; // WALL omega = 60 nu/(beta1 d1^2)
+        Array1D<Real> rsm_k;          // NODAL k = R_kk/2 (OUTPUT)
+        Array2D<Real> rsm_rhs;        // (7, npoin) EXPLICIT RESIDUAL
+        Array2D<Real> rsm_lhs;        // (7, npoin) POINT-IMPLICIT DIAGONAL
+        Array2D<Real> rsm_residual;   // (7, npoin) NEW - OLD
+        Array1D<Real> rsm_k_e;        // ELEMENT k
+        Array1D<Real> rsm_omega_e;    // ELEMENT omega
+        Array1D<Real> rsm_f1_e;       // ELEMENT BLENDING F1
+        Array1D<Real> rsm_diffusivity_e; // LARGEST TRANSPORT DIFFUSIVITY
+        Array2D<Real> rsm_strain_bar_e;  // (6, nelem) RELAXED S* (SPLIT 1)
+        // GLOBAL REALIZABILITY CLIP COUNTS OF THE LAST UPDATE:
+        //     0 R_aa < 0, 1 |R_ab| BOUND, 2 NEGATIVE EIGENVALUE, 3 omega FLOOR
+        long long rsm_clips[4] = { 0, 0, 0, 0 };
+        // INLET STATE R_ij = (2/3) k_in delta_ij, omega_in = k_in/(r_mu nu).
+        Real rsm_inlet_k = 0.0;
+        Real rsm_inlet_omega = 0.0;
+
+        // --------------------------------------------------------------------
         // RIGHT-HAND SIDES AND CORRECTION ARRAYS
         // --------------------------------------------------------------------
         Array2D<Real> rhs;

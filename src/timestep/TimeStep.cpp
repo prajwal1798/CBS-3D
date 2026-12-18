@@ -342,6 +342,24 @@ namespace cbs
 
                         diff = std::max(diff, sa_diffusivity);
                     }
+
+                    // SSG/LRR-OMEGA TRANSPORT DIFFUSIVITY.  THE SEVEN STRESS
+                    // AND omega EQUATIONS ARE EXPLICIT; THEIR LARGEST
+                    // DIFFUSIVITY (BOUNDED BY THE TRACE OF R FOR THE
+                    // GENERALISED FORM) MUST ENTER THE SAME DIFFUSIVE LIMIT.
+                    if (s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2)
+                    {
+                        const Real rsm_diffusivity = s.rsm_diffusivity_e(ie);
+
+                        if (!(rsm_diffusivity > 0.0) || !std::isfinite(rsm_diffusivity))
+                        {
+                            throw std::runtime_error(
+                                "TimeStep - invalid Reynolds-stress transport diffusivity at element "
+                                + std::to_string(ie));
+                        }
+
+                        diff = std::max(diff, rsm_diffusivity);
+                    }
                 }
             }
 

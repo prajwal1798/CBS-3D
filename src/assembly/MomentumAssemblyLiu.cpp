@@ -94,6 +94,16 @@ namespace cbs
                     mu = s.mu_eff_e(ie);
                 }
 
+                // SSG/LRR-OMEGA WITHOUT THE BOUSSINESQ SPLIT: THE ISOTROPIC
+                // EDDY VISCOSITY ONLY BOUNDS THE TIMESTEP, AND MOMENTUM
+                // DIFFUSES WITH THE MOLECULAR VISCOSITY PLUS -div(R).
+                if (s.cfg.turbulence_on > 0 &&
+                    s.cfg.turbulence_model == 2 &&
+                    s.cfg.rsm_momentum_split == 0)
+                {
+                    mu = s.mu_e(ie);
+                }
+
                 if (mu < 0.0 || !std::isfinite(mu))
                 {
                     throw std::runtime_error(
@@ -335,6 +345,119 @@ namespace cbs
                 }
             }
         }
+
+        // SSG/LRR-OMEGA REYNOLDS-STRESS DIVERGENCE IN STEP 1.
+        //
+        // THE TOTAL KINEMATIC STRESS IS tau = 2 nu_m S* - R (+ THE SPLIT),
+        // WITH R_ij = +<u_i' u_j'> NODAL AND LINEAR IN THE ELEMENT.  THE
+        // ADDITIONAL STRESS
+        //
+        //     tau^R_ij = -R_ij - 2 nu_t Sbar*_ij   (SECOND TERM ONLY FOR SPLIT 1)
+        //
+        // ENTERS EXACTLY LIKE THE VISCOUS STRESS:
+        //
+        //     VOLUME   -INTEGRAL grad(N_a)_j tau^R_ij dV
+        //              = V grad(N_a)_j (Rbar_ij + 2 nu_t Sbar*_ij)
+        //              EXACT, Rbar THE MEAN OF THE FOUR NODAL VALUES;
+        //
+        //     FACE     +INTEGRAL N_a tau^R_ij n_j dGAMMA, WITH THE FACE-LINEAR R:
+        //              INTEGRAL N_a R dGAMMA = A_f (SUM_{b IN f} R_b + R_a)/12.
+        //
+        // THE FUNCTION IS CALLED ONLY FOR turbulence_model = 2, SO THE
+        // FLOATING-POINT SEQUENCE OF EVERY OTHER MODEL IS UNCHANGED.
+        void step1_reynolds_stress(
+            const CBSStateSI& s,
+            const Int ie,
+            Real lrhs[4][5])
+        {
+            static constexpr Int component[4][4] =
+            {
+                { 0, 0, 0, 0 },
+                { 0, 1, 4, 5 },
+                { 0, 4, 2, 6 },
+                { 0, 5, 6, 3 }
+            };
+
+            Real nodal[5][4][4] = {};
+            Real mean[4][4] = {};
+            for (Int a = 1; a <= 4; ++a)
+            {
+                const Int ip = s.intma(a, ie);
+                for (Int i = 1; i <= 3; ++i)
+                {
+                    for (Int j = 1; j <= 3; ++j)
+                    {
+                        nodal[a][i][j] = s.rsm(component[i][j], ip);
+                        mean[i][j] += 0.25 * nodal[a][i][j];
+                    }
+                }
+            }
+
+            Real split[4][4] = {};
+            if (s.cfg.rsm_momentum_split == 1)
+            {
+                const Real nu_t = s.nu_t_e(ie);
+                for (Int i = 1; i <= 3; ++i)
+                {
+                    for (Int j = 1; j <= 3; ++j)
+                    {
+                        split[i][j] = 2.0 * nu_t * s.rsm_strain_bar_e(component[i][j], ie);
+                    }
+                }
+            }
+
+            const Real volume = s.detJ(ie) / 6.0;
+            for (Int a = 1; a <= 4; ++a)
+            {
+                for (Int i = 1; i <= 3; ++i)
+                {
+                    Real value = 0.0;
+                    for (Int j = 1; j <= 3; ++j)
+                    {
+                        value += grad(s, ie, j, a) * (mean[i][j] + split[i][j]);
+                    }
+                    lrhs[i][a] += volume * value;
+                }
+            }
+
+            for (Int is = 1; is <= 4; ++is)
+            {
+                if (s.fedge(is, ie) == 0)
+                {
+                    continue;
+                }
+
+                Real face_sum[4][4] = {};
+                for (Int face_node = 1; face_node <= 3; ++face_node)
+                {
+                    const Int b = s.ippn1(is, face_node);
+                    for (Int i = 1; i <= 3; ++i)
+                    {
+                        for (Int j = 1; j <= 3; ++j)
+                        {
+                            face_sum[i][j] += nodal[b][i][j];
+                        }
+                    }
+                }
+
+                for (Int face_node = 1; face_node <= 3; ++face_node)
+                {
+                    const Int a = s.ippn1(is, face_node);
+                    for (Int i = 1; i <= 3; ++i)
+                    {
+                        Real value = 0.0;
+                        for (Int j = 1; j <= 3; ++j)
+                        {
+                            const Real stress_integral =
+                                (face_sum[i][j] + nodal[a][i][j]) / 12.0
+                                + split[i][j] * s.cfg.fdif[2];
+                            value += stress_integral * s.annxf(j, is, ie);
+                        }
+                        lrhs[i][a] -= value;
+                    }
+                }
+            }
+        }
     }
 
     void MomentumAssembly::assembleStep1Rhs(CBSStateSI& s)
@@ -420,6 +543,11 @@ namespace cbs
                     velocity_gradient,
                     momentum_diffusivity(s, ie),
                     lrhs);
+
+                if (s.cfg.turbulence_on > 0 && s.cfg.turbulence_model == 2)
+                {
+                    step1_reynolds_stress(s, ie, lrhs);
+                }
 
                 for (Int a = 1; a <= 4; ++a)
                 {
