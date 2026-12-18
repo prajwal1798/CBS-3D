@@ -60,6 +60,34 @@ namespace cbs
             Real residual_correction_sum = 0.0;
         };
 
+        // ================================
+        // LINEAR SPLIT WALL SYSTEM FOR THE IMPLICIT ENERGY SOLVER (FROZEN
+        // VELOCITY): THE SAME TERMS AS assembleSplitEnergy, PER MODELLED FACE
+        //
+        //     Q    = conductance (T_s,a - T_P)    T ROW OF a: -Q,  T_f ROW OF a: +Q
+        //     LINK = link (T_P - T_f,a)          (a NOT AN INLET NODE)
+        //                                        T_f ROW OF a: +LINK,
+        //                                        T ROW OF THE SAMPLE NODE: -LINK
+        //
+        // conductance = (A/3) k_n / y_P (ZERO ON ADIABATIC FACES),
+        // link = (A/3) rho cp 0.41 u_tau / Pr_t; T_P IS T_f WHEN THE SAMPLE
+        // NODE IS ITSELF AN INTERFACE NODE.  FLAGS ARE HALO-CONSISTENT.
+        // ================================
+        struct CHTSplitWallFace
+        {
+            std::array<Int, 3> nodes = {0, 0, 0};
+            Int sample_node = 0;
+            Real conductance = 0.0;
+            Real link = 0.0;
+        };
+
+        struct CHTSplitWallSystem
+        {
+            Array1D<Real> interface_flag;   // 1 AT INTERFACE NODES
+            Array1D<Real> inlet_flag;       // 1 AT INLET-FACE NODES (T_f = INLET T)
+            std::vector<CHTSplitWallFace> faces;
+        };
+
         class CHTWallModelCoupling
         {
         public:
@@ -78,6 +106,14 @@ namespace cbs
             // WITH P THE SAMPLE NODE OF EACH WALL FACE. STEADY RUNS ONLY.
             // ================================
             static bool splitEnabled(const CBSStateSI& s);
+
+            // LINEAR SPLIT WALL SYSTEM (SEE ABOVE) AT THE LAGGED VELOCITY.
+            static CHTSplitWallSystem splitWallSystem(const CBSStateSI& s);
+
+            // SETS T_f AT THE INTERFACE NODES (OTHER ENTRIES IGNORED).
+            static void setFluidTemperature(
+                const CBSStateSI& s,
+                const Array1D<Real>& fluid_temperature);
 
             // ASSEMBLES STEP 4: LEAVES IN rhs1 THE SOLID-SIDE (AND NON-
             // INTERFACE) RESIDUAL, UPDATES T_f ITSELF (OWNED + GHOSTS)

@@ -49,6 +49,7 @@ set(CBS3D_CORE_SOURCES
     src/solver/SolverDistributedStep2.cpp
     src/solver/SolverDistributedStep3.cpp
     src/solver/SteadyEnergySolver.cpp
+    src/solver/TransientEnergySolver.cpp
     src/assembly/HeatPulse.cpp
     src/solver/SolverDistributedProductionLoop.cpp
 

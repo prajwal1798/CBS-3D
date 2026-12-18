@@ -1472,6 +1472,136 @@ namespace cbs
                 cache.interface_flag(1, ip) > 0.0;
         }
 
+        namespace
+        {
+            // ================================
+            // SPLIT INTERFACE STATE (FIRST CALL): INTERFACE AND INLET FLAGS
+            // (HALO-CONSISTENT) AND T_f = T.
+            // ================================
+            void ensure_split_ready(const CBSStateSI& s)
+            {
+                const Int n = s.cfg.npoin;
+
+                if (!cache.split_ready)
+                {
+                    cache.interface_flag.resize(1, n);
+                    cache.interface_flag.fill(0.0);
+
+                    for (const ModelFace& face : cache.faces)
+                    {
+                        for (const Int ip : face.nodes)
+                        {
+                            cache.interface_flag(1, ip) = 1.0;
+                        }
+                    }
+#ifdef CBS3D_USE_MPI
+                    if (s.mpi_enabled && s.mpi_size > 1)
+                    {
+                        HaloExchange::sumGhostContributionsToOwners(
+                            cache.interface_flag, s.partition_metadata, MPI_COMM_WORLD);
+                        HaloExchange::broadcastOwnedToGhosts(
+                            cache.interface_flag, s.partition_metadata, MPI_COMM_WORLD);
+                    }
+#endif
+                    cache.fluid_temperature.resize(1, n);
+
+                    for (Int ip = 1; ip <= n; ++ip)
+                    {
+                        cache.fluid_temperature(1, ip) = s.temperature1(ip);
+                    }
+
+                    // INLET-FACE NODES: T_f IS THE INLET TEMPERATURE (DIRICHLET),
+                    // AS FOR EVERY OTHER INFLOW NODE; A FREE INFLOW T_f DIVERGES
+                    cache.inlet_flag.resize(1, n);
+                    cache.inlet_flag.fill(0.0);
+
+                    for (Int ib = 1; ib <= s.cfg.nboun; ++ib)
+                    {
+                        const Int bc = s.iside(s.cfg.bsid, ib);
+
+                        if (bc == s.cfg.bc_massflow_temperature_inlet ||
+                            bc == s.cfg.bc_velocity_temperature_inlet)
+                        {
+                            for (Int a = 1; a <= 3; ++a)
+                            {
+                                cache.inlet_flag(1, s.iside(a, ib)) = 1.0;
+                            }
+                        }
+                    }
+#ifdef CBS3D_USE_MPI
+                    if (s.mpi_enabled && s.mpi_size > 1)
+                    {
+                        HaloExchange::sumGhostContributionsToOwners(
+                            cache.inlet_flag, s.partition_metadata, MPI_COMM_WORLD);
+                        HaloExchange::broadcastOwnedToGhosts(
+                            cache.inlet_flag, s.partition_metadata, MPI_COMM_WORLD);
+                    }
+#endif
+                    cache.split_ready = true;
+                }
+            }
+        }
+
+        CHTSplitWallSystem CHTWallModelCoupling::splitWallSystem(const CBSStateSI& s)
+        {
+            if (!splitEnabled(s))
+            {
+                throw std::runtime_error(
+                    "CHTWallModelCoupling::splitWallSystem - split mode not enabled");
+            }
+
+            ensure_split_ready(s);
+
+            const Int n = s.cfg.npoin;
+            CHTSplitWallSystem system;
+            system.interface_flag.resize(n);
+            system.inlet_flag.resize(n);
+            for (Int ip = 1; ip <= n; ++ip)
+            {
+                system.interface_flag(ip) = cache.interface_flag(1, ip);
+                system.inlet_flag(ip) = cache.inlet_flag(1, ip);
+            }
+
+            system.faces.reserve(cache.faces.size());
+            for (const ModelFace& face : cache.faces)
+            {
+                const ThermalWallTreatmentResult thermal =
+                    evaluate_thermal_wall(s, face, false);
+                const Real h = thermal.wall_normal_conductivity / face.sample_height;
+                const WallTreatmentResult momentum = evaluate_momentum_wall(s, face, false);
+
+                CHTSplitWallFace out;
+                out.nodes = face.nodes;
+                out.sample_node = face.sample_node;
+                out.conductance = face.adiabatic ? 0.0 : face.area / 3.0 * h;
+                out.link = face.area / 3.0 * s.rho_cp_e(face.parent) * 0.41 *
+                    momentum.friction_velocity / s.cfg.sa_prandtl_t;
+
+                if (!(out.conductance >= 0.0) || !std::isfinite(out.conductance) ||
+                    !(out.link >= 0.0) || !std::isfinite(out.link))
+                {
+                    throw std::runtime_error(
+                        "CHTWallModelCoupling::splitWallSystem - invalid wall coefficient");
+                }
+                system.faces.push_back(out);
+            }
+            return system;
+        }
+
+        void CHTWallModelCoupling::setFluidTemperature(
+            const CBSStateSI& s,
+            const Array1D<Real>& fluid_temperature)
+        {
+            ensure_split_ready(s);
+            for (Int ip = 1; ip <= s.cfg.npoin; ++ip)
+            {
+                if (cache.interface_flag(1, ip) > 0.0)
+                {
+                    cache.fluid_temperature(1, ip) = fluid_temperature(ip);
+                }
+            }
+        }
+
         void CHTWallModelCoupling::assembleSplitEnergy(CBSStateSI& s)
         {
             if (!splitEnabled(s))
@@ -1491,63 +1621,7 @@ namespace cbs
             // ================================
             // 1. INTERFACE NODES AND T_f (FIRST CALL): T_f = T
             // ================================
-            if (!cache.split_ready)
-            {
-                cache.interface_flag.resize(1, n);
-                cache.interface_flag.fill(0.0);
-
-                for (const ModelFace& face : cache.faces)
-                {
-                    for (const Int ip : face.nodes)
-                    {
-                        cache.interface_flag(1, ip) = 1.0;
-                    }
-                }
-#ifdef CBS3D_USE_MPI
-                if (s.mpi_enabled && s.mpi_size > 1)
-                {
-                    HaloExchange::sumGhostContributionsToOwners(
-                        cache.interface_flag, s.partition_metadata, MPI_COMM_WORLD);
-                    HaloExchange::broadcastOwnedToGhosts(
-                        cache.interface_flag, s.partition_metadata, MPI_COMM_WORLD);
-                }
-#endif
-                cache.fluid_temperature.resize(1, n);
-
-                for (Int ip = 1; ip <= n; ++ip)
-                {
-                    cache.fluid_temperature(1, ip) = s.temperature1(ip);
-                }
-
-                // INLET-FACE NODES: T_f IS THE INLET TEMPERATURE (DIRICHLET),
-                // AS FOR EVERY OTHER INFLOW NODE; A FREE INFLOW T_f DIVERGES
-                cache.inlet_flag.resize(1, n);
-                cache.inlet_flag.fill(0.0);
-
-                for (Int ib = 1; ib <= s.cfg.nboun; ++ib)
-                {
-                    const Int bc = s.iside(s.cfg.bsid, ib);
-
-                    if (bc == s.cfg.bc_massflow_temperature_inlet ||
-                        bc == s.cfg.bc_velocity_temperature_inlet)
-                    {
-                        for (Int a = 1; a <= 3; ++a)
-                        {
-                            cache.inlet_flag(1, s.iside(a, ib)) = 1.0;
-                        }
-                    }
-                }
-#ifdef CBS3D_USE_MPI
-                if (s.mpi_enabled && s.mpi_size > 1)
-                {
-                    HaloExchange::sumGhostContributionsToOwners(
-                        cache.inlet_flag, s.partition_metadata, MPI_COMM_WORLD);
-                    HaloExchange::broadcastOwnedToGhosts(
-                        cache.inlet_flag, s.partition_metadata, MPI_COMM_WORLD);
-                }
-#endif
-                cache.split_ready = true;
-            }
+            ensure_split_ready(s);
 
             // ================================
             // 2. SOLID ELEMENTS WITH T_s

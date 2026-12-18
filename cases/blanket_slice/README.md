@@ -108,6 +108,27 @@ bash $T/blanket.sh run W2 --time 48:00:00
 ```
 
 Restart works for W2 (native checkpoints and VTU import carry the Reynolds
-stresses and omega). A transient (pulse) run from a W2 field needs
-`CBS3D_CHT_WALL_SPLIT=0`. Not yet done: validation of the wall function
+stresses and omega).
+
+### 600 s pulse at WCLL conditions
+
+The explicit time step at 1.65 m/s is about 1e-5 s (5e7 steps for 600 s), so
+the pulse is run as an implicit transient energy solve on the frozen W2 flow
+and eddy viscosity (`CBS3D_TRANSIENT_ENERGY`, see
+`docs/theory/heat-transfer.md`). It keeps the split CHT wall treatment, starts
+from the implicit steady state at f(0) and prints a matrix check against the
+production split assembly.
+
+```bash
+bash $T/blanket.sh pulse-implicit <W2_RUN_DIR>              # dt 0.1 s, 600 s
+TE_DT=0.05 bash $T/blanket.sh pulse-implicit <W2_RUN_DIR>   # TIME-STEP CHECK
+```
+
+Output: `transient_energy.csv` (time, f, heat input, stored and removed
+power, temperature range, coolant maximum) in the run folder, VTU every 50
+steps, probes. On the WCLL U-channel check case the 600 s pulse took 6 s on
+2 ranks.
+
+The coupled explicit stage W2P (`PULSE_STAGE=W2P blanket.sh pulse`) remains
+available for short windows; it needs `CBS3D_CHT_WALL_SPLIT=0`. Not yet done: validation of the wall function
 against turbulent duct data.

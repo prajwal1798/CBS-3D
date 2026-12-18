@@ -33,6 +33,7 @@
 #include "cbs/preprocess/Preprocess.hpp"
 #include "cbs/solver/Steps.hpp"
 #include "cbs/solver/SteadyEnergySolver.hpp"
+#include "cbs/solver/TransientEnergySolver.hpp"
 #include "cbs/timestep/TimeStep.hpp"
 #include "cbs/turbulence/CHTWallModelCoupling.hpp"
 #include "cbs/turbulence/TurbulencePreprocess.hpp"
@@ -40,6 +41,8 @@
 #include "cbs/turbulence/WallModelHooks.hpp"
 
 #include <algorithm>
+#include <iomanip>
+#include <fstream>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -1694,6 +1697,170 @@ namespace cbs
                     << "  solve time        : " << energy.seconds << " s\n"
                     << "Run complete\n"
                     << "  stop reason   : steady energy solved\n";
+            }
+            return;
+        }
+
+        // ================================
+        // IMPLICIT TRANSIENT ENERGY ON THE FROZEN FLOW INSTEAD OF THE
+        // ITERATION LOOP: CBS3D_TRANSIENT_ENERGY=1 (TransientEnergySolver.hpp).
+        //
+        //   CBS3D_TRANSIENT_ENERGY_DT       TIME STEP [s]             (0.1)
+        //   CBS3D_TRANSIENT_ENERGY_END      END TIME [s]              (end_rtime)
+        //   CBS3D_TRANSIENT_ENERGY_THETA    1 BACKWARD EULER, 0.5 CN  (1)
+        //   CBS3D_TRANSIENT_ENERGY_INITIAL  steady | restart          (steady)
+        //   CBS3D_TRANSIENT_ENERGY_PRINT    CONSOLE EVERY N STEPS     (10)
+        //
+        // THE INITIAL FIELD IS THE IMPLICIT STEADY STATE AT f(0) (steady), OR
+        // THE LOADED TEMPERATURE (restart, T_f = T). VTU EVERY
+        // vtu_output_every_sim_time [s] (OTHERWISE EVERY 50 STEPS), AND AT THE
+        // END; PROBES/GRID FROM PointSampler; ONE CSV ROW PER STEP.
+        // ================================
+        if (environment_flag_enabled("CBS3D_TRANSIENT_ENERGY"))
+        {
+            const auto env_real = [](const char* name, const Real fallback)
+            {
+                const char* v = std::getenv(name);
+                return (v == nullptr || v[0] == '\0') ? fallback : std::stod(v);
+            };
+            const Real dt = env_real("CBS3D_TRANSIENT_ENERGY_DT", 0.1);
+            const Real end_time = env_real("CBS3D_TRANSIENT_ENERGY_END", s_.cfg.end_rtime);
+            const Real theta = env_real("CBS3D_TRANSIENT_ENERGY_THETA", 1.0);
+            const Int print_every = static_cast<Int>(env_real("CBS3D_TRANSIENT_ENERGY_PRINT", 10.0));
+            const char* initial_text = std::getenv("CBS3D_TRANSIENT_ENERGY_INITIAL");
+            const std::string initial = initial_text == nullptr ? "steady" : initial_text;
+
+            if (!(dt > 0.0) || !(end_time > 0.0) || !(theta >= 0.5 && theta <= 1.0) ||
+                print_every < 1 || (initial != "steady" && initial != "restart"))
+            {
+                throw std::runtime_error(
+                    "CBS3D_TRANSIENT_ENERGY: need DT > 0, END > 0 (or end_rtime), "
+                    "0.5 <= THETA <= 1, PRINT >= 1, INITIAL steady|restart");
+            }
+            if (s_.cfg.temp_calc < 1)
+            {
+                throw std::runtime_error(
+                    "CBS3D_TRANSIENT_ENERGY needs the energy equation (temp_calc = 1)");
+            }
+
+            const double energy_start = MPI_Wtime();
+            TransientEnergySolver energy(
+                s_,
+                thermal_boundary.fixed,
+                thermal_boundary.value,
+                thermal_boundary.heat_flux_load);
+
+            s_.cfg.rtime = 0.0;
+            HeatPulse::update(s_);
+            Real f_old = s_.heat_source_scale;
+
+            if (initial == "steady")
+            {
+                const TransientEnergySolver::StepReport steady = energy.solveSteady(f_old);
+                const Real check = energy.explicitResidualCheck(f_old);
+                if (s_.mpi_rank == 0)
+                {
+                    std::cout
+                        << "Transient energy (implicit, frozen flow"
+                        << (energy.split() ? ", split CHT wall" : "") << ")\n"
+                        << "  heat input at f = 1 : " << energy.heatInputAtFullPower() << " W\n"
+                        << "  initial steady at f = " << f_old << ": Krylov " << steady.krylov_iterations
+                        << (steady.converged ? " (converged)" : " (NOT CONVERGED)")
+                        << ", T " << steady.t_min << " .. " << steady.t_max
+                        << " K, coolant max " << steady.tf_max << " K\n";
+                    std::cout << "  explicit residual check max|R|/max|r| = " << check;
+                    if (energy.split())
+                    {
+                        std::cout << ", explicit T_f update max|dT_f| = "
+                                  << energy.lastFluidTemperatureChange() << " K";
+                    }
+                    std::cout << (check < 1.0e-6 && energy.lastFluidTemperatureChange() < 1.0e-6
+                                      ? "  (MATRIX CHECK PASS)\n" : "  (MATRIX CHECK FAIL)\n");
+                }
+                if (!steady.converged)
+                {
+                    throw std::runtime_error("CBS3D_TRANSIENT_ENERGY: initial steady solve did not converge");
+                }
+            }
+            else
+            {
+                energy.loadFromState();
+            }
+            energy.storeToState();
+
+            const Int nsteps = static_cast<Int>(std::ceil(end_time / dt - 1.0e-9));
+            const Real vtu_dt = s_.cfg.vtu_output_every_sim_time;
+            Real next_vtu = vtu_dt > 0.0 ? vtu_dt : 0.0;
+
+            RestartDistributedPost::writeSolution(s_, case_name_, 0);
+            PointSampler::sample(s_, distributed_case_name, 0);
+
+            std::ofstream csv;
+            if (s_.mpi_rank == 0)
+            {
+                csv.open("transient_energy.csv", std::ios::trunc);
+                csv << "step,time_s,power_factor,heat_input_W,stored_power_W,removed_power_W,"
+                       "t_min_K,t_max_K,coolant_t_max_K,krylov\n";
+                csv << std::setprecision(10);
+            }
+
+            for (Int k = 1; k <= nsteps; ++k)
+            {
+                const Real t_new = std::min(end_time, static_cast<Real>(k) * dt);
+                const Real step_dt = t_new - s_.cfg.rtime;
+                s_.cfg.rtime = t_new;
+                HeatPulse::update(s_);
+                const Real f_new = s_.heat_source_scale;
+
+                const TransientEnergySolver::StepReport r = energy.step(step_dt, theta, f_old, f_new);
+                if (!r.converged)
+                {
+                    throw std::runtime_error(
+                        "CBS3D_TRANSIENT_ENERGY: Krylov solve did not converge at t = "
+                        + std::to_string(t_new) + " s");
+                }
+                energy.storeToState();
+                f_old = f_new;
+
+                PointSampler::sample(s_, distributed_case_name, k);
+
+                if (s_.mpi_rank == 0)
+                {
+                    csv << k << ',' << t_new << ',' << f_new << ',' << r.heat_input << ','
+                        << r.stored_power << ',' << (r.heat_input - r.stored_power) << ','
+                        << r.t_min << ',' << r.t_max << ',' << r.tf_max << ','
+                        << r.krylov_iterations << '\n';
+                    if (k % print_every == 0 || k == nsteps)
+                    {
+                        std::cout << "t=" << t_new << " s  f=" << f_new
+                                  << "  Q_in=" << r.heat_input << " W  dE/dt=" << r.stored_power
+                                  << " W  T=[" << r.t_min << "," << r.t_max << "] K  coolant max="
+                                  << r.tf_max << " K  Krylov=" << r.krylov_iterations << "\n"
+                                  << std::flush;
+                    }
+                }
+
+                const bool vtu_due = vtu_dt > 0.0
+                    ? (t_new + 1.0e-9 * dt >= next_vtu)
+                    : (k % 50 == 0);
+                if (vtu_due || k == nsteps)
+                {
+                    RestartDistributedPost::writeSolution(s_, case_name_, k);
+                    while (vtu_dt > 0.0 && next_vtu <= t_new + 1.0e-9 * dt)
+                    {
+                        next_vtu += vtu_dt;
+                    }
+                }
+            }
+
+            if (s_.mpi_rank == 0)
+            {
+                std::cout
+                    << "Run complete\n"
+                    << "  steps         : " << nsteps << " (dt " << dt << " s, theta " << theta << ")\n"
+                    << "  physical time : " << s_.cfg.rtime << " s\n"
+                    << "  solve time    : " << (MPI_Wtime() - energy_start) << " s\n"
+                    << "  stop reason   : transient energy end time reached\n";
             }
             return;
         }

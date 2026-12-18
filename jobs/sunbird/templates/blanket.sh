@@ -23,6 +23,11 @@
 #   energy RUN_DIR [L1|L2]  IMPLICIT STEADY ENERGY (WATER + STEEL, ONE PETSc
 #                       SOLVE, SteadyEnergySolver) ON THE LAST FLOW FIELD OF
 #                       RUN_DIR (ITS mean_velocity WHEN IT HAS ONE), SAME RANKS
+#   pulse-implicit RUN_DIR [OPTS]  WCLL PULSE: IMPLICIT TRANSIENT ENERGY
+#                       (TransientEnergySolver) ON THE FROZEN FLOW AND EDDY
+#                       VISCOSITY OF THE CONVERGED W2 RUN RUN_DIR (LAST VTU),
+#                       SAME RANKS; dt TE_DT [0.1] s TO TE_END [600] s; STARTS
+#                       FROM THE IMPLICIT STEADY STATE AT f(0)
 #   pulse RUN_DIR [OPTS]  TRANSIENT L2 RUN WITH A PLASMA PULSE (STAGE L2P),
 #                       STARTING FROM THE LAST VTU OF RUN_DIR (A CONVERGED L2
 #                       ENERGY RUN, E.G. run_blanket_30102) AT t = 0, SAME
@@ -73,7 +78,7 @@
 # ================================
 
 set -euo pipefail
-usage() { sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,67p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 [[ "$#" -ge 1 ]] || usage
 
 source "$HOME/cbs3d_env.sh"
@@ -280,6 +285,35 @@ energy)
 # ================================
 # TRANSIENT RUN WITH A PLASMA PULSE, FROM A CONVERGED FIELD OR A CHECKPOINT
 # ================================
+pulse-implicit)
+    RUN="$(readlink -f "${1:?USAGE: blanket.sh pulse-implicit W2_RUN_DIR [OPTS]}")"
+    shift
+    NR=$(ls -d "$RUN"/partitions/rank_* | wc -l)
+    LAST="$(ls -1 "$RUN"/output/"$CASE"/"$CASE"_step_*.pvtu 2>/dev/null | sort | tail -1)"
+    [[ -n "$LAST" ]] || { echo "ERROR: NO .pvtu IN $RUN/output/$CASE" >&2; exit 1; }
+    ITER="$(basename "$LAST" .pvtu | sed 's/.*_step_0*//')"
+    stage_env W2
+    export CBS3D_RESTART=1 CBS3D_RESTART_FORMAT=legacy_vtu
+    export CBS3D_RESTART_ROOT="$RUN/output/$CASE" CBS3D_RESTART_ITERATION="$ITER"
+    export CBS3D_RESTART_VELOCITY_ARRAY=velocity
+    unset CBS3D_RESTART_AS_INITIAL_CONDITION CBS3D_STEADY_ENERGY CBS3D_AVERAGE_START_TIME CBS3D_AVERAGE_START_ITERATION
+    export CBS3D_TRANSIENT_ENERGY=1
+    export CBS3D_TRANSIENT_ENERGY_DT="${TE_DT:-0.1}"
+    export CBS3D_TRANSIENT_ENERGY_END="${TE_END:-600}"
+    export CBS3D_TRANSIENT_ENERGY_THETA="${TE_THETA:-1}"
+    export CBS3D_HEAT_PULSE_FILE="${CBS3D_HEAT_PULSE_FILE:-$SRC/pulse_600s.txt}"
+    export CBS3D_PROBE_FILE="${CBS3D_PROBE_FILE:-$SRC/blanket_probes.txt}"
+    export CBS3D_PROBE_DT="${CBS3D_PROBE_DT:-0.1}"
+    export CBS3D_GRID_DIMS="${CBS3D_GRID_DIMS:-176 140 15}"
+    export CBS3D_GRID_DT="${CBS3D_GRID_DT:-1.0}"
+    echo "FLOW   : $LAST (ITERATION $ITER, $NR RANKS), FROZEN"
+    echo "ENERGY : IMPLICIT, dt $CBS3D_TRANSIENT_ENERGY_DT s, theta $CBS3D_TRANSIENT_ENERGY_THETA, TO $CBS3D_TRANSIENT_ENERGY_END s"
+    echo "PULSE  : $CBS3D_HEAT_PULSE_FILE"
+    bash "$T/submit_auto.sh" "$DIR" "$CASE" --sets "$NR" --time 24:00:00 "$@" \
+        --par "$(stage_par W2)" --matprop "$(run_matprop)"
+    echo "THEN   : transient_energy.csv AND output/$CASE/ IN THE RUN FOLDER"
+    ;;
+
 pulse|pulse-resume)
     RUN="$(readlink -f "${1:?USAGE: blanket.sh $CMD RUN_DIR [OPTS]}")"
     shift

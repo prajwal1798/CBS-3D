@@ -85,6 +85,31 @@ of iterations. Two exact remedies exist, both used in practice:
    explicit residual {eq}`eq-step4` is evaluated independently and reported, which checks the
    matrix.
 
+## Implicit transient energy on a frozen flow
+
+With constant properties and no buoyancy the same linearity holds in time. For a frozen velocity and
+eddy-viscosity field (a converged RANS run) the residual is affine in the temperature unknowns $U$,
+$R(U,t) = \mathbf{J}U + \mathbf{r}_0 + f(t)\,\mathbf{r}_h$, with $f(t)$ the plasma-power factor. With
+lumped capacities $\mathbf{C}$ (entries $\rho c_p V/4$) the θ scheme
+
+$$
+\left(\frac{\mathbf{C}}{\Delta t} - \theta\mathbf{J}\right)U^{n+1}
+= \left(\frac{\mathbf{C}}{\Delta t} + (1-\theta)\mathbf{J}\right)U^{n}
++ \theta\,\mathbf{r}(t^{n+1}) + (1-\theta)\,\mathbf{r}(t^{n})
+$$
+
+is solved with one matrix and preconditioner for the whole run (`CBS3D_TRANSIENT_ENERGY=1`). The time
+step is set by the thermal physics (pulse ramps, wall conduction), not by the convective limit of the
+explicit scheme, which at coolant velocities of metres per second is tens of microseconds.
+
+With the split CHT wall treatment the unknowns are the nodal temperature (the solid surface at
+interface nodes) and the coolant wall temperature $T_f$ at interface nodes. The Kader wall flux
+$Q = (A/3)(k_n/y_P)(T_s - T_P)$ and the log-layer link $g(T_P - T_f)$,
+$g = (A/3)\rho c_p\,0.41\,u_\tau/\mathrm{Pr}_t$, enter the matrix exactly as in the explicit split
+assembly; each side keeps its own capacity (solid elements for $T$, fluid elements for $T_f$). The run
+starts from the implicit steady state at $f(0)$; at that state the production split assembly is
+evaluated once and must return a zero residual and an unchanged $T_f$ (printed as the matrix check).
+
 ## Thermal wall function
 
 On coarse near-wall meshes in turbulent flow, the conduction across the first fluid cell is replaced
