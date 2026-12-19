@@ -1711,6 +1711,12 @@ namespace cbs
         //   CBS3D_TRANSIENT_ENERGY_INITIAL  steady | restart          (steady)
         //   CBS3D_TRANSIENT_ENERGY_PRINT    CONSOLE EVERY N STEPS     (10)
         //   CBS3D_TRANSIENT_ENERGY_LOW_ORDER 1 DISCRETE UPWINDING     (0)
+        //   CBS3D_TRANSIENT_ENERGY_OUTPUT_EVERY FIELD OUTPUT EVERY N STEPS
+        //                                   (VTU vtu_output_every_sim_time,
+        //                                    ELSE EVERY 50 STEPS)
+        //   CBS3D_H5_OUTPUT=1               fields.h5 IN FROZEN-FLOW MODE:
+        //                                   FLOW STATE ONCE, T AND T_f PER
+        //                                   OUTPUT STEP (NO VTU)
         //
         // DMP MONITOR: LOWER BOUND = INLET TEMPERATURE (NO HEAT SINKS);
         // UPPER BOUND = MAXIMUM OF THE INITIAL STEADY STATE WHEN f(0) IS THE
@@ -1841,7 +1847,29 @@ namespace cbs
             const Real vtu_dt = s_.cfg.vtu_output_every_sim_time;
             Real next_vtu = vtu_dt > 0.0 ? vtu_dt : 0.0;
 
-            RestartDistributedPost::writeSolution(s_, case_name_, 0);
+            const Int output_every =
+                static_cast<Int>(env_real("CBS3D_TRANSIENT_ENERGY_OUTPUT_EVERY", 0.0));
+            if (output_every < 0)
+            {
+                throw std::runtime_error("CBS3D_TRANSIENT_ENERGY_OUTPUT_EVERY must be >= 0");
+            }
+            const bool archive = DistributedPost::nativeArchiveRequested();
+            auto write_fields = [&](const Int step)
+            {
+                if (archive)
+                {
+                    DistributedPost::writeFrozenFlowStep(s_, case_name_, step, s_.heat_source_scale);
+                }
+                else
+                {
+                    RestartDistributedPost::writeSolution(s_, case_name_, step);
+                }
+            };
+            if (archive)
+            {
+                DistributedPost::writeFrozenFlowArchive(s_, case_name_, s_.cfg.iiter_total);
+            }
+            write_fields(0);
             PointSampler::sample(s_, distributed_case_name, 0);
 
             std::ofstream csv;
@@ -1894,12 +1922,12 @@ namespace cbs
                     }
                 }
 
-                const bool vtu_due = vtu_dt > 0.0
-                    ? (t_new + 1.0e-9 * dt >= next_vtu)
-                    : (k % 50 == 0);
+                const bool vtu_due = output_every > 0
+                    ? (k % output_every == 0)
+                    : (vtu_dt > 0.0 ? (t_new + 1.0e-9 * dt >= next_vtu) : (k % 50 == 0));
                 if (vtu_due || k == nsteps)
                 {
-                    RestartDistributedPost::writeSolution(s_, case_name_, k);
+                    write_fields(k);
                     while (vtu_dt > 0.0 && next_vtu <= t_new + 1.0e-9 * dt)
                     {
                         next_vtu += vtu_dt;

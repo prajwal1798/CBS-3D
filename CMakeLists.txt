@@ -7,6 +7,7 @@ project(CBS3D LANGUAGES CXX)
 #==============================================================================
 option(CBS3D_ENABLE_OPENMP "Enable OpenMP shared-memory parallelism" ON)
 option(CBS3D_ENABLE_MPI "Build the MPI distributed application" OFF)
+option(CBS3D_ENABLE_HDF5 "Enable the lossless native FEM HDF5 archive (MPI builds)" OFF)
 option(CBS3D_ENABLE_PETSC "Enable the PETSc pressure-solver path" OFF)
 option(CBS3D_BUILD_TESTS "Build the verification and regression tests" OFF)
 option(
@@ -223,6 +224,37 @@ if (CBS3D_ENABLE_MPI)
         ${CBS3D_APPLICATION_TARGET}
         PRIVATE CBS3D_USE_MPI=1
     )
+endif()
+
+#==============================================================================
+# Optional native HDF5 archive (rank-zero serial HDF5; no parallel HDF5 needed)
+#==============================================================================
+if (CBS3D_ENABLE_HDF5)
+    if (NOT CBS3D_ENABLE_MPI)
+        message(FATAL_ERROR "CBS3D_ENABLE_HDF5 requires CBS3D_ENABLE_MPI")
+    endif()
+    find_package(HDF5 REQUIRED COMPONENTS C)
+    target_sources(${CBS3D_APPLICATION_TARGET} PRIVATE src/io/NativeArchive.cpp)
+    target_include_directories(${CBS3D_APPLICATION_TARGET} SYSTEM PRIVATE ${HDF5_INCLUDE_DIRS})
+    target_link_libraries(${CBS3D_APPLICATION_TARGET} PRIVATE ${HDF5_LIBRARIES})
+    target_compile_definitions(${CBS3D_APPLICATION_TARGET} PRIVATE CBS3D_USE_HDF5=1 ${HDF5_DEFINITIONS})
+    find_package(Git QUIET)
+    set(CBS3D_GIT_COMMIT "unknown")
+    if (GIT_FOUND)
+        execute_process(
+            COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            OUTPUT_VARIABLE CBS3D_GIT_COMMIT_OUT
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE CBS3D_GIT_RESULT
+            ERROR_QUIET)
+        if (CBS3D_GIT_RESULT EQUAL 0)
+            set(CBS3D_GIT_COMMIT "${CBS3D_GIT_COMMIT_OUT}")
+        endif()
+    endif()
+    set_source_files_properties(src/io/NativeArchive.cpp PROPERTIES
+        COMPILE_DEFINITIONS "CBS3D_GIT_COMMIT=\"${CBS3D_GIT_COMMIT}\"")
+    message(STATUS "CBS3D native HDF5 archive: ON (${HDF5_VERSION}), source commit ${CBS3D_GIT_COMMIT}")
 endif()
 
 #==============================================================================

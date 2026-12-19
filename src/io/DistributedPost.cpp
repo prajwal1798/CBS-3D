@@ -9,6 +9,7 @@
 #include "cbs/turbulence/CHTWallModelCoupling.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -20,6 +21,9 @@
 
 #ifdef CBS3D_USE_MPI
 #include <mpi.h>
+#endif
+#ifdef CBS3D_USE_HDF5
+#include "cbs/io/NativeArchive.hpp"
 #endif
 
 namespace cbs
@@ -1055,6 +1059,50 @@ namespace cbs
         return by_iteration || by_time;
     }
 
+    bool DistributedPost::nativeArchiveRequested()
+    {
+        const char* archive = std::getenv("CBS3D_H5_OUTPUT");
+        return archive != nullptr && std::string(archive) == "1";
+    }
+
+    void DistributedPost::writeFrozenFlowArchive(
+        CBSStateSI& s,
+        const std::string& rank_local_case_name,
+        const Int source_iteration)
+    {
+#if defined(CBS3D_USE_HDF5)
+        native_archive::writeFrozen(
+            s, case_output_directory(case_name_from_local_path(rank_local_case_name)).string(),
+            source_iteration);
+#else
+        (void)s;
+        (void)rank_local_case_name;
+        (void)source_iteration;
+        throw std::runtime_error("CBS3D_H5_OUTPUT=1 needs a build with CBS3D_ENABLE_HDF5=ON");
+#endif
+    }
+
+    void DistributedPost::writeFrozenFlowStep(
+        CBSStateSI& s,
+        const std::string& rank_local_case_name,
+        const Int step,
+        const Real power_factor)
+    {
+#if defined(CBS3D_USE_HDF5)
+        native_archive::writeStep(
+            s, case_output_directory(case_name_from_local_path(rank_local_case_name)).string(),
+            step, native_archive::Mode::FrozenFlow, power_factor);
+        s.output_iterations.push_back(step);
+        s.output_times.push_back(s.cfg.rtime);
+#else
+        (void)s;
+        (void)rank_local_case_name;
+        (void)step;
+        (void)power_factor;
+        throw std::runtime_error("CBS3D_H5_OUTPUT=1 needs a build with CBS3D_ENABLE_HDF5=ON");
+#endif
+    }
+
     void DistributedPost::writeSolution(
         CBSStateSI& s,
         const std::string& rank_local_case_name,
@@ -1069,6 +1117,27 @@ namespace cbs
 
         const std::string case_name =
             case_name_from_local_path(rank_local_case_name);
+
+        // NATIVE HDF5 ARCHIVE INSTEAD OF THE VTU STREAM (CBS3D_H5_OUTPUT=1)
+        if (nativeArchiveRequested())
+        {
+#ifdef CBS3D_USE_HDF5
+            // THE IMPLICIT ENERGY TRANSIENT OWNS THE ARCHIVE (FROZEN-FLOW
+            // MODE): THE GENERIC WRITES (IMPORTED STATE AT START-UP) ARE SKIPPED
+            const char* transient_energy = std::getenv("CBS3D_TRANSIENT_ENERGY");
+            if (transient_energy != nullptr && transient_energy[0] != '\0' && std::string(transient_energy) != "0")
+            {
+                return;
+            }
+            native_archive::writeStep(s, case_output_directory(case_name).string(), iteration,
+                                      native_archive::Mode::Coupled, s.heat_source_scale);
+            s.output_iterations.push_back(iteration);
+            s.output_times.push_back(s.cfg.rtime);
+            return;
+#else
+            throw std::runtime_error("CBS3D_H5_OUTPUT=1 needs a build with CBS3D_ENABLE_HDF5=ON");
+#endif
+        }
 
         write_piece(s, case_name, iteration);
 

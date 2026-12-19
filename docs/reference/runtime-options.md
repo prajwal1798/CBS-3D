@@ -63,6 +63,9 @@ See [Restarts](../user-guide/restart.md).
 | `CBS3D_TRANSIENT_ENERGY_INITIAL` † | `steady` | `steady`: the implicit steady state at $f(0)$; `restart`: the loaded temperature ($T_f = T$). |
 | `CBS3D_TRANSIENT_ENERGY_PRINT` † | `10` | Console line every `n` steps. |
 | `CBS3D_TRANSIENT_ENERGY_LOW_ORDER` † | `0` | `1`: discrete upwinding of the energy operator (enforces the discrete maximum principle, first order; a safeguard, see [Heat transfer](../theory/heat-transfer.md)). |
+| `CBS3D_TRANSIENT_ENERGY_OUTPUT_EVERY` † | `0` | Field output every `n` transient steps (VTU or `fields.h5`); `0` keeps `vtu_output_every_sim_time`, else every 50 steps. |
+| `CBS3D_H5_OUTPUT` | off | `1`: write the native HDF5 archive `fields.h5` instead of VTU (build with `CBS3D_ENABLE_HDF5=ON`; see [Native HDF5 archive](../user-guide/native-h5.md)). |
+| `CBS3D_H5_VERIFY` | off | `1`: read every archived dataset back and compare its bytes. |
 
 ## Wall treatment
 

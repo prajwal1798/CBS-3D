@@ -28,6 +28,15 @@
 #                       VISCOSITY OF THE CONVERGED W2 RUN RUN_DIR (LAST VTU),
 #                       SAME RANKS; dt TE_DT [0.1] s TO TE_END [600] s; STARTS
 #                       FROM THE IMPLICIT STEADY STATE AT f(0)
+#                       H5=1 [DEFAULT]: NATIVE fields.h5 ONLY (T, T_f EVERY TE_OUT
+#                       [1] STEPS; FLOW, STRESSES, omega, nu_t ONCE), NO VTU;
+#                       H5_VERIFY=1 READS EVERY DATASET BACK; FNO_GRID="nx ny nz"
+#                       ADDS THE FLOAT32 GRID SAMPLES (OFF BY DEFAULT)
+#   pulse-pilot RUN_DIR   THE PULSE AT dt = PILOT_DTS ["0.1 0.05 0.025"], PROBES
+#                       EVERY STEP, NO FIELDS: TIME-STEP AND SAVING-INTERVAL STUDY
+#   pilot-analyse RUN.. PILOT REPORT (tools/cadence_pilot.py) INTO $DIR/pilot
+#   h5-check RUN_DIR      2 s OF THE PULSE TWICE (fields.h5 VERIFIED, AND VTU)
+#   h5-compare H5_RUN VTU_RUN ITER  VALUE-BY-VALUE CHECK OF THE TWO
 #   pulse RUN_DIR [OPTS]  TRANSIENT L2 RUN WITH A PLASMA PULSE (STAGE L2P),
 #                       STARTING FROM THE LAST VTU OF RUN_DIR (A CONVERGED L2
 #                       ENERGY RUN, E.G. run_blanket_30102) AT t = 0, SAME
@@ -78,7 +87,7 @@
 # ================================
 
 set -euo pipefail
-usage() { sed -n '2,67p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,87p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 [[ "$#" -ge 1 ]] || usage
 
 source "$HOME/cbs3d_env.sh"
@@ -285,8 +294,8 @@ energy)
 # ================================
 # TRANSIENT RUN WITH A PLASMA PULSE, FROM A CONVERGED FIELD OR A CHECKPOINT
 # ================================
-pulse-implicit)
-    RUN="$(readlink -f "${1:?USAGE: blanket.sh pulse-implicit W2_RUN_DIR [OPTS]}")"
+pulse-implicit|pulse-pilot|h5-check)
+    RUN="$(readlink -f "${1:?USAGE: blanket.sh $CMD W2_RUN_DIR [OPTS]}")"
     shift
     NR=$(ls -d "$RUN"/partitions/rank_* | wc -l)
     LAST="$(ls -1 "$RUN"/output/"$CASE"/"$CASE"_step_*.pvtu 2>/dev/null | sort | tail -1)"
@@ -297,21 +306,77 @@ pulse-implicit)
     export CBS3D_RESTART_ROOT="$RUN/output/$CASE" CBS3D_RESTART_ITERATION="$ITER"
     export CBS3D_RESTART_VELOCITY_ARRAY=velocity
     unset CBS3D_RESTART_AS_INITIAL_CONDITION CBS3D_STEADY_ENERGY CBS3D_AVERAGE_START_TIME CBS3D_AVERAGE_START_ITERATION
+    unset CBS3D_H5_OUTPUT CBS3D_H5_VERIFY CBS3D_GRID_DIMS
     export CBS3D_TRANSIENT_ENERGY=1
-    export CBS3D_TRANSIENT_ENERGY_DT="${TE_DT:-0.1}"
-    export CBS3D_TRANSIENT_ENERGY_END="${TE_END:-600}"
     export CBS3D_TRANSIENT_ENERGY_THETA="${TE_THETA:-1}"
     export CBS3D_HEAT_PULSE_FILE="${CBS3D_HEAT_PULSE_FILE:-$SRC/pulse_600s.txt}"
     export CBS3D_PROBE_FILE="${CBS3D_PROBE_FILE:-$SRC/blanket_probes.txt}"
-    export CBS3D_PROBE_DT="${CBS3D_PROBE_DT:-0.1}"
-    export CBS3D_GRID_DIMS="${CBS3D_GRID_DIMS:-176 140 15}"
-    export CBS3D_GRID_DT="${CBS3D_GRID_DT:-1.0}"
+    # THE W2 .par IS A STEADY (transient_on 0) FILE, SO THE SAMPLER COUNTS
+    # STEPS: 1 = A PROBE ROW AT EVERY IMPLICIT ENERGY STEP
+    export CBS3D_PROBE_EVERY=1 CBS3D_GRID_EVERY="${CBS3D_GRID_EVERY:-10}"
+    MAT="$(run_matprop)"
+    PARF="$(stage_par W2)"
     echo "FLOW   : $LAST (ITERATION $ITER, $NR RANKS), FROZEN"
-    echo "ENERGY : IMPLICIT, dt $CBS3D_TRANSIENT_ENERGY_DT s, theta $CBS3D_TRANSIENT_ENERGY_THETA, TO $CBS3D_TRANSIENT_ENERGY_END s"
     echo "PULSE  : $CBS3D_HEAT_PULSE_FILE"
-    bash "$T/submit_auto.sh" "$DIR" "$CASE" --sets "$NR" --time 24:00:00 "$@" \
-        --par "$(stage_par W2)" --matprop "$(run_matprop)"
-    echo "THEN   : transient_energy.csv AND output/$CASE/ IN THE RUN FOLDER"
+    case "$CMD" in
+    pulse-implicit)
+        # PRODUCTION: H5=1 (DEFAULT) -> fields.h5 ONLY (T AND T_f EVERY TE_OUT
+        # STEPS, FLOW STATE ONCE); H5=0 -> LEGACY VTU EVERY TE_OUT STEPS
+        export CBS3D_TRANSIENT_ENERGY_DT="${TE_DT:-0.1}"
+        export CBS3D_TRANSIENT_ENERGY_END="${TE_END:-600}"
+        export CBS3D_TRANSIENT_ENERGY_OUTPUT_EVERY="${TE_OUT:-1}"
+        export CBS3D_PROBE_DT="$CBS3D_TRANSIENT_ENERGY_DT"
+        if [[ "${H5:-1}" == 1 ]]; then
+            export CBS3D_H5_OUTPUT=1 CBS3D_H5_VERIFY="${H5_VERIFY:-0}"
+        fi
+        if [[ -n "${FNO_GRID:-}" ]]; then
+            export CBS3D_GRID_DIMS="$FNO_GRID" CBS3D_GRID_DT="${CBS3D_GRID_DT:-1.0}"
+        fi
+        echo "ENERGY : IMPLICIT, dt $CBS3D_TRANSIENT_ENERGY_DT s, theta $CBS3D_TRANSIENT_ENERGY_THETA, TO $CBS3D_TRANSIENT_ENERGY_END s"
+        echo "OUTPUT : EVERY $CBS3D_TRANSIENT_ENERGY_OUTPUT_EVERY STEPS, $([[ "${H5:-1}" == 1 ]] && echo "fields.h5 (VERIFY ${CBS3D_H5_VERIFY})" || echo VTU); PROBES EVERY STEP"
+        bash "$T/submit_auto.sh" "$DIR" "$CASE" --sets "$NR" --time 24:00:00 "$@" --par "$PARF" --matprop "$MAT"
+        echo "THEN   : transient_energy.csv, output/$CASE/fields.h5 AND ${CASE}_probes.csv IN THE RUN FOLDER;"
+        echo "         python3 \$CBS3D_CODE/tools/native_xdmf.py <RUN>/output/$CASE/fields.h5 --summary"
+        ;;
+    pulse-pilot)
+        # TIME-STEP STUDY FOR THE SAVING INTERVAL: THE FULL PULSE AT
+        # PILOT_DTS ["0.1 0.05 0.025"], PROBES EVERY STEP, NO FIELD OUTPUT
+        for dt in ${PILOT_DTS:-0.1 0.05 0.025}; do
+            export CBS3D_TRANSIENT_ENERGY_DT="$dt" CBS3D_TRANSIENT_ENERGY_END="${TE_END:-600}"
+            export CBS3D_TRANSIENT_ENERGY_OUTPUT_EVERY=100000000 CBS3D_PROBE_DT="$dt"
+            echo "PILOT  : dt $dt s"
+            bash "$T/submit_auto.sh" "$DIR" "$CASE" --sets "$NR" --time 24:00:00 "$@" --par "$PARF" --matprop "$MAT"
+        done
+        echo "THEN   : bash $T/blanket.sh pilot-analyse RUN_dt0.1 RUN_dt0.05 RUN_dt0.025"
+        ;;
+    h5-check)
+        # SAME STATE, SAME BUILD, SAME RANKS: 2 s OF THE PULSE WITH fields.h5
+        # (VERIFIED READ-BACK) AND WITH VTU, FIELDS EVERY 5 STEPS
+        export CBS3D_TRANSIENT_ENERGY_DT=0.1 CBS3D_TRANSIENT_ENERGY_END=2.0
+        export CBS3D_TRANSIENT_ENERGY_OUTPUT_EVERY=5 CBS3D_PROBE_DT=0.1
+        echo "H5 RUN :"
+        CBS3D_H5_OUTPUT=1 CBS3D_H5_VERIFY=1 bash "$T/submit_auto.sh" "$DIR" "$CASE" --sets "$NR" --time 01:00:00 "$@" \
+            --par "$PARF" --matprop "$MAT"
+        echo "VTU RUN:"
+        bash "$T/submit_auto.sh" "$DIR" "$CASE" --sets "$NR" --time 01:00:00 "$@" --par "$PARF" --matprop "$MAT"
+        echo "THEN   : bash $T/blanket.sh h5-compare H5_RUN VTU_RUN $ITER"
+        ;;
+    esac
+    ;;
+
+h5-compare)
+    H5R="$(readlink -f "${1:?USAGE: blanket.sh h5-compare H5_RUN VTU_RUN FLOW_ITERATION}")"
+    VR="$(readlink -f "${2:?USAGE: blanket.sh h5-compare H5_RUN VTU_RUN FLOW_ITERATION}")"
+    OFF="${3:?USAGE: blanket.sh h5-compare H5_RUN VTU_RUN FLOW_ITERATION}"
+    python3 "$CBS3D_CODE/tools/compare_h5_vtu.py" "$H5R/output/$CASE/fields.h5" "$VR/output/$CASE" \
+        --case "$CASE" --offset "$OFF" --steps 0 5 10 15 20 | grep -v "^  steps/" 
+    python3 "$CBS3D_CODE/tools/native_xdmf.py" "$H5R/output/$CASE/fields.h5" --summary
+    ls -l "$H5R/output/$CASE/fields.h5"; du -sh "$VR/output/$CASE"
+    ;;
+
+pilot-analyse)
+    [[ "$#" -ge 2 ]] || { echo "USAGE: blanket.sh pilot-analyse RUN_FINEST_LAST... (2 OR MORE PILOT RUNS)" >&2; exit 1; }
+    python3 "$CBS3D_CODE/tools/cadence_pilot.py" "$@" --case "$CASE" --out "$DIR/pilot"
     ;;
 
 pulse|pulse-resume)

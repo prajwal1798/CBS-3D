@@ -44,6 +44,21 @@ namespace cbs
             const std::string& rank_local_case_name,
             Int iteration);
 
+        // NATIVE HDF5 ARCHIVE (CBS3D_H5_OUTPUT=1, NativeArchive.hpp): TRUE WHEN
+        // REQUESTED. writeSolution THEN WRITES /steps/<iteration> INSTEAD OF
+        // VTU. THE FROZEN-FLOW PAIR IS FOR THE IMPLICIT ENERGY TRANSIENT: THE
+        // FLOW STATE ONCE, THEN TEMPERATURES AND THE POWER FACTOR PER STEP.
+        [[nodiscard]] static bool nativeArchiveRequested();
+        static void writeFrozenFlowArchive(
+            CBSStateSI& s,
+            const std::string& rank_local_case_name,
+            Int source_iteration);
+        static void writeFrozenFlowStep(
+            CBSStateSI& s,
+            const std::string& rank_local_case_name,
+            Int step,
+            Real power_factor);
+
         // APPENDS ONE GLOBALLY REDUCED CONVERGENCE ROW ON RANK ZERO.
         //
         // THE TURBULENCE DIAGNOSTICS ARE PASSED IN RATHER THAN RECOMPUTED HERE,
