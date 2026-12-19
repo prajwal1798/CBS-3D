@@ -32,4 +32,4 @@ GMSH="${GMSH:-$(command -v gmsh || echo gmsh)}"
 python3 "$CBS3D_CODE/tools/mesh_summary.py" "$BASE" --quiet
 python3 "$CBS3D_CODE/tools/export_rank_local_cbs.py" "$BASE" \
     --parts "$NPARTS" --out-dir "$OUT" --gmsh "$GMSH"
-python3 "$CBS3D_CODE/tools/dd4d_check_partition.py" "$OUT" "$(basename "$BASE")" "$NPARTS"
+python3 "$CBS3D_CODE/tools/check_partition.py" "$OUT" "$(basename "$BASE")" "$NPARTS"
