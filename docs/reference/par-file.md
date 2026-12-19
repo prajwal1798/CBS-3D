@@ -178,6 +178,21 @@ evaluated at the element centroid, where $\mathbf{x}_0$ is any point on the heat
 plane, $\mathbf{n}$ the unit normal from that plane into the material, $A$ the peak source [W/m³]
 and $\lambda$ the decay length [m]. One profile line per material. Needs material mode.
 
+A tabulated profile replaces `A lambda` by the word `table` and a point count $N \ge 2$, followed by
+$N$ lines `d_m Q_W_per_m3` (first depth 0, depths strictly increasing, $Q \ge 0$):
+
+```text
+Nuclear heating profiles: material_id table N, THEN N LINES d_m Q_W_per_m3
+1  table  3
+0.000  8.40e6
+0.100  2.09e6
+0.280  4.03e5
+```
+
+$Q$ is interpolated linearly at the element-centroid depth. A centroid deeper than the last point
+stops the run. `tools/wcll_nuclear_table.py` writes the table of the published EU-DEMO WCLL
+outboard fits (W, EUROFER, PbLi).
+
 ## Units
 
 In non-dimensional mode all values are non-dimensional. In material mode use SI units throughout:

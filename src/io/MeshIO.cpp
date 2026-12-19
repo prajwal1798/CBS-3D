@@ -545,6 +545,14 @@ namespace cbs
         //
         // WITH ONE DATA LINE PER PROFILE.  (x0,y0,z0) IS ANY POINT ON THE
         // FIRST-WALL PLANE AND (nx,ny,nz) POINTS FROM IT INTO THE BLANKET.
+        //
+        // A TABULATED PROFILE REPLACES "A lambda" BY THE WORD table AND A
+        // POINT COUNT N, FOLLOWED BY N DATA LINES "d_m Q_W_per_m3":
+        //
+        //     1  table  3
+        //     0.000  8.40e6
+        //     0.010  7.25e6
+        //     0.280  1.00e5
         //-------------------------------------------------------------------------
         void read_nuclear_heating_controls_after_label(std::istream& in, CBSStateSI& s)
         {
@@ -606,16 +614,70 @@ namespace cbs
                         + std::to_string(i) + " of " + std::to_string(nprofiles));
                 }
 
-                std::istringstream iss(line);
                 NuclearHeatingProfile profile;
+                std::string second;
 
-                if (!(iss >> profile.material_id
-                    >> profile.amplitude
-                    >> profile.decay_length))
                 {
-                    throw std::runtime_error(
-                        "MeshIO::readParameterFile - invalid nuclear-heating profile line; "
-                        "expected material_id A_W_per_m3 lambda_m");
+                    std::istringstream probe(line);
+                    probe >> profile.material_id >> second;
+                }
+
+                if (second == "table")
+                {
+                    std::istringstream iss(line);
+                    Int npoints = 0;
+
+                    if (!(iss >> profile.material_id >> second >> npoints) || npoints < 2)
+                    {
+                        throw std::runtime_error(
+                            "MeshIO::readParameterFile - invalid tabulated nuclear-heating "
+                            "profile line; expected material_id table N (N >= 2)");
+                    }
+
+                    profile.table_depth.reserve(static_cast<std::size_t>(npoints));
+                    profile.table_value.reserve(static_cast<std::size_t>(npoints));
+
+                    for (Int k = 1; k <= npoints; ++k)
+                    {
+                        Real depth = 0.0;
+                        Real value = 0.0;
+
+                        if (!read_data_line(in, line))
+                        {
+                            throw std::runtime_error(
+                                "MeshIO::readParameterFile - nuclear-heating table of material "
+                                + std::to_string(profile.material_id) + " ends after "
+                                + std::to_string(k - 1) + " of " + std::to_string(npoints)
+                                + " points");
+                        }
+
+                        std::istringstream pts(line);
+
+                        if (!(pts >> depth >> value))
+                        {
+                            throw std::runtime_error(
+                                "MeshIO::readParameterFile - invalid nuclear-heating table line "
+                                + std::to_string(k) + " of material "
+                                + std::to_string(profile.material_id)
+                                + "; expected d_m Q_W_per_m3");
+                        }
+
+                        profile.table_depth.push_back(depth);
+                        profile.table_value.push_back(value);
+                    }
+                }
+                else
+                {
+                    std::istringstream iss(line);
+
+                    if (!(iss >> profile.material_id
+                        >> profile.amplitude
+                        >> profile.decay_length))
+                    {
+                        throw std::runtime_error(
+                            "MeshIO::readParameterFile - invalid nuclear-heating profile line; "
+                            "expected material_id A_W_per_m3 lambda_m, or material_id table N");
+                    }
                 }
 
                 s.cfg.nuclear_profiles.push_back(profile);

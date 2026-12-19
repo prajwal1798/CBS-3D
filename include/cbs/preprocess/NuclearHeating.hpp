@@ -13,6 +13,10 @@
 //
 //     d_e = max(0, (x_c,e - x_0) . n)                       [m]
 //
+// OR, FOR A TABULATED PROFILE, THE LINEAR INTERPOLATION OF (d_k, Q_k) AT
+// d_e (E.G. THE PUBLISHED WCLL RADIAL FITS SAMPLED BY
+// tools/wcll_nuclear_table.py).
+//
 // WHERE x_c,e IS THE ELEMENT CENTROID, x_0 ANY POINT ON THE FIRST-WALL PLANE
 // AND n THE UNIT NORMAL FROM THAT PLANE INTO THE BLANKET. THE VALUE IS STORED
 // IN Qvol_e ONCE, BEFORE THE TIME LOOP, SO THE Step-4 ASSEMBLY AND ITS COST
@@ -41,7 +45,8 @@ namespace cbs
         // BOUNDARY NORMALS. COLLECTIVE IN MPI RUNS.
         static void reportHeatInput(const CBSStateSI& s);
 
-        // Q = A exp(-d / LAMBDA) AT POINT x FOR ONE PROFILE.
+        // Q = A exp(-d / LAMBDA), OR THE LINEARLY INTERPOLATED TABLE AT d,
+        // AT POINT x FOR ONE PROFILE.
         static Real profileValue(
             const RunConfig& cfg,
             const NuclearHeatingProfile& profile,

@@ -34,6 +34,7 @@ need only NumPy and Matplotlib, except where stated.
 | `energy_balance.py` | Mass and energy balance of a steady conjugate run. |
 | `solid_energy.py` | Thermal energy stored in the solid, for transient energy budgets. |
 | `check_nuclear_slab.py` | Conduction slab with depth-dependent heating against the exact solution. |
+| `wcll_nuclear_table.py` | Tabulated nuclear-heating profile (`.par` `material_id table N`) from the published EU-DEMO WCLL outboard radial fits; `--check` tests their continuity. |
 | `plot_tmax_history.py` | Maximum-temperature history of a pulsed-heating run. |
 | `coherent_structures.py` | Vortex identification and field figures with ParaView's `pvpython`. |
 | `analyze_mpi_strong_scaling.py` | Speed-up and parallel efficiency from a set of runs on different rank counts. |

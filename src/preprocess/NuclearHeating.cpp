@@ -49,6 +49,85 @@ namespace cbs
         }
 
         // ================================
+        // CHECKS ONE TABULATED PROFILE: AT LEAST 2 POINTS, FIRST DEPTH 0,
+        // DEPTHS STRICTLY INCREASING, VALUES FINITE AND >= 0.
+        // ================================
+        void validate_table(const NuclearHeatingProfile& p)
+        {
+            const std::string id = " (material " + std::to_string(p.material_id) + ")";
+
+            if (p.table_depth.size() != p.table_value.size() || p.table_depth.size() < 2)
+            {
+                throw std::runtime_error(
+                    "NuclearHeating - a tabulated profile needs at least 2 points" + id);
+            }
+
+            if (p.table_depth.front() != 0.0)
+            {
+                throw std::runtime_error(
+                    "NuclearHeating - a tabulated profile must start at depth 0" + id);
+            }
+
+            for (std::size_t k = 0; k < p.table_depth.size(); ++k)
+            {
+                if (!std::isfinite(p.table_depth[k]) || !std::isfinite(p.table_value[k])
+                    || p.table_value[k] < 0.0)
+                {
+                    throw std::runtime_error(
+                        "NuclearHeating - table point " + std::to_string(k + 1)
+                        + " is not finite or has Q < 0" + id);
+                }
+
+                if (k > 0 && !(p.table_depth[k] > p.table_depth[k - 1]))
+                {
+                    throw std::runtime_error(
+                        "NuclearHeating - table depths must increase strictly (point "
+                        + std::to_string(k + 1) + ")" + id);
+                }
+            }
+        }
+
+        // ================================
+        // LINEAR INTERPOLATION IN A VALIDATED TABLE. A DEPTH BEYOND THE LAST
+        // POINT IS AN ERROR (THE TABLE MUST COVER THE WHOLE MATERIAL).
+        // ================================
+        Real table_value(const NuclearHeatingProfile& p, const Real depth)
+        {
+            const std::vector<Real>& d = p.table_depth;
+            const std::vector<Real>& q = p.table_value;
+
+            if (depth > d.back())
+            {
+                std::ostringstream msg;
+                msg << std::setprecision(9)
+                    << "NuclearHeating - depth " << depth << " m is beyond the last table point "
+                    << d.back() << " m (material " << p.material_id
+                    << "); extend the table to the full depth of the material";
+                throw std::runtime_error(msg.str());
+            }
+
+            // FIRST INDEX k >= 1 WITH d[k] >= depth (BINARY SEARCH).
+            std::size_t lo = 1;
+            std::size_t hi = d.size() - 1;
+            while (lo < hi)
+            {
+                const std::size_t mid = lo + (hi - lo) / 2;
+                if (d[mid] < depth)
+                {
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid;
+                }
+            }
+
+            const std::size_t k = lo;
+            const Real w = (depth - d[k - 1]) / (d[k] - d[k - 1]);
+            return (1.0 - w) * q[k - 1] + w * q[k];
+        }
+
+        // ================================
         // CHECKS THE PROFILE LIST ONCE, BEFORE ANY ELEMENT IS TOUCHED.
         // ================================
         void validate_profiles(const RunConfig& cfg)
@@ -77,18 +156,25 @@ namespace cbs
                         "NuclearHeating - profile material ID must be >= 0");
                 }
 
-                if (!std::isfinite(p.amplitude) || p.amplitude < 0.0)
+                if (!p.table_depth.empty())
                 {
-                    throw std::runtime_error(
-                        "NuclearHeating - profile amplitude A must be finite and >= 0 "
-                        "(material " + std::to_string(p.material_id) + ")");
+                    validate_table(p);
                 }
-
-                if (!std::isfinite(p.decay_length) || !(p.decay_length > 0.0))
+                else
                 {
-                    throw std::runtime_error(
-                        "NuclearHeating - profile decay length lambda must be > 0 "
-                        "(material " + std::to_string(p.material_id) + ")");
+                    if (!std::isfinite(p.amplitude) || p.amplitude < 0.0)
+                    {
+                        throw std::runtime_error(
+                            "NuclearHeating - profile amplitude A must be finite and >= 0 "
+                            "(material " + std::to_string(p.material_id) + ")");
+                    }
+
+                    if (!std::isfinite(p.decay_length) || !(p.decay_length > 0.0))
+                    {
+                        throw std::runtime_error(
+                            "NuclearHeating - profile decay length lambda must be > 0 "
+                            "(material " + std::to_string(p.material_id) + ")");
+                    }
                 }
 
                 for (std::size_t j = 0; j < i; ++j)
@@ -150,7 +236,7 @@ namespace cbs
 
 
     // ================================
-    // Q = A exp(-d / LAMBDA), d = max(0, (x - x0) . n / |n|)
+    // Q = A exp(-d / LAMBDA) OR THE TABLE AT d, d = max(0, (x - x0) . n / |n|)
     // ================================
     Real NuclearHeating::profileValue(
         const RunConfig& cfg,
@@ -169,6 +255,11 @@ namespace cbs
         if (depth < 0.0)
         {
             depth = 0.0;
+        }
+
+        if (!profile.table_depth.empty())
+        {
+            return table_value(profile, depth);
         }
 
         return profile.amplitude * std::exp(-depth / profile.decay_length);
@@ -327,11 +418,23 @@ namespace cbs
             const NuclearHeatingProfile& p = s.cfg.nuclear_profiles[i];
             q_volume += sums[3 * i + 0];
 
-            out
-                << "    nuclear heating, material " << p.material_id
-                << " : A = " << p.amplitude << " W/m3, lambda = "
-                << p.decay_length << " m, volume = " << sums[3 * i + 1]
-                << " m3, Q = " << sums[3 * i + 0] << " W\n";
+            if (p.table_depth.empty())
+            {
+                out
+                    << "    nuclear heating, material " << p.material_id
+                    << " : A = " << p.amplitude << " W/m3, lambda = "
+                    << p.decay_length << " m, volume = " << sums[3 * i + 1]
+                    << " m3, Q = " << sums[3 * i + 0] << " W\n";
+            }
+            else
+            {
+                out
+                    << "    nuclear heating, material " << p.material_id
+                    << " : table of " << p.table_depth.size() << " points, Q(0) = "
+                    << p.table_value.front() << " W/m3, Q(" << p.table_depth.back()
+                    << " m) = " << p.table_value.back() << " W/m3, volume = "
+                    << sums[3 * i + 1] << " m3, Q = " << sums[3 * i + 0] << " W\n";
+            }
         }
 
         if (sums[3 * n + 0] != 0.0)

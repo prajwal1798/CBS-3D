@@ -39,7 +39,10 @@ namespace cbs
     // ================================
     // ONE DEPTH-DEPENDENT VOLUMETRIC HEAT-SOURCE PROFILE (NUCLEAR HEATING):
     //
-    //     Q(x) = AMPLITUDE * exp(-d(x) / decay_length)      [W/m^3]
+    //     EXPONENTIAL : Q(x) = AMPLITUDE * exp(-d(x) / decay_length)  [W/m^3]
+    //     TABULATED   : Q(x) = LINEAR INTERPOLATION OF (table_depth,
+    //                   table_value) AT d(x)  (USED WHEN table_depth IS
+    //                   NOT EMPTY; AMPLITUDE AND decay_length ARE THEN UNUSED)
     //
     //     d(x) = max(0, (x - nuclear_origin) . n)            [m]
     //
@@ -51,6 +54,8 @@ namespace cbs
         Int material_id = -1;
         Real amplitude = 0.0;
         Real decay_length = 0.0;
+        std::vector<Real> table_depth;
+        std::vector<Real> table_value;
     };
 
     struct RunConfig
