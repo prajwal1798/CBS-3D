@@ -110,6 +110,28 @@ assembly; each side keeps its own capacity (solid elements for $T$, fluid elemen
 starts from the implicit steady state at $f(0)$; at that state the production split assembly is
 evaluated once and must return a zero residual and an unchanged $T_f$ (printed as the matrix check).
 
+### Discrete maximum principle
+
+With no heat sinks the exact temperature can never fall below the inlet temperature, and with
+$f(t) \le f(0)$ it can never exceed the steady state at $f(0)$. A scheme that keeps these bounds
+satisfies the discrete maximum principle (DMP). For backward Euler ($\theta = 1$) with lumped
+$\mathbf{C}$ a sufficient condition is that $\mathbf{C}/\Delta t - \mathbf{J}$ is an M-matrix:
+every off-diagonal entry of $\mathbf{J}$ non-negative (its row sums are zero). Galerkin convection,
+the CBS streamline term, obtuse tetrahedra in the conduction term and the Kader link all produce
+negative entries, so the condition is generally not met. It is only sufficient, so the run measures
+the actual excursions instead: the solver prints how many rows of $\mathbf{J}$ break the condition,
+and `transient_energy.csv` records at every step the undershoot below the inlet temperature and the
+overshoot above the steady full-power maximum (the run summary prints their maxima).
+
+The algebraic flux correction of the explicit step (`CBS3D_TEMPERATURE_AFC`) cannot be combined with
+the CHT wall function. As a safeguard, `CBS3D_TRANSIENT_ENERGY_LOW_ORDER=1` adds the discrete-upwind
+diffusion of algebraic flux correction element by element,
+$d_{ab} = \max(0, -J_{ab}, -J_{ba})$, which removes every negative element entry and enforces the
+bounds, at first-order accuracy. On the 110k-tetrahedron duct smoke case (600 s pulse) the default
+operator undershot the inlet by 0.19 K (0.6 % of the 33 K temperature rise, already present in the
+steady state and not increased by the power ramps); the low-order operator removed it but lowered the
+peak temperature by 6.3 K, so it is not used for results.
+
 ## Thermal wall function
 
 On coarse near-wall meshes in turbulent flow, the conduction across the first fluid cell is replaced

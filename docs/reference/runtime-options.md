@@ -56,12 +56,13 @@ See [Restarts](../user-guide/restart.md).
 | `CBS3D_AFC_LOG_EVERY` † | `1000` | Print the correction statistics every `n` steps. |
 | `CBS3D_STEADY_ENERGY` † | off | Flag: solve the steady energy equation implicitly for the current (frozen) velocity field, write the result and stop. |
 | `CBS3D_STEADY_ENERGY_TOL`, `_MAXIT`, `_RELAX` † | `1e-6`, `300`, `0.5` | Tolerance, iteration limit and under-relaxation of the flux-corrected steady solve (with `CBS3D_TEMPERATURE_AFC`). |
-| `CBS3D_TRANSIENT_ENERGY` † | off | Flag: implicit transient energy on the frozen (restarted) velocity and eddy-viscosity field instead of the iteration loop. Supports the split CHT wall treatment; not with `CBS3D_TEMPERATURE_AFC`. Writes `transient_energy.csv` in the run folder. |
+| `CBS3D_TRANSIENT_ENERGY` † | off | Flag: implicit transient energy on the frozen (restarted) velocity and eddy-viscosity field instead of the iteration loop. Supports the split CHT wall treatment; not with `CBS3D_TEMPERATURE_AFC`. Writes `transient_energy.csv` in the run folder, with the undershoot below the inlet temperature and the overshoot above the steady full-power maximum at every step. |
 | `CBS3D_TRANSIENT_ENERGY_DT` † | `0.1` | Time step [s]. |
 | `CBS3D_TRANSIENT_ENERGY_END` † | `end_rtime` | End time [s]. |
 | `CBS3D_TRANSIENT_ENERGY_THETA` † | `1` | `1` backward Euler, `0.5` Crank-Nicolson. |
 | `CBS3D_TRANSIENT_ENERGY_INITIAL` † | `steady` | `steady`: the implicit steady state at $f(0)$; `restart`: the loaded temperature ($T_f = T$). |
 | `CBS3D_TRANSIENT_ENERGY_PRINT` † | `10` | Console line every `n` steps. |
+| `CBS3D_TRANSIENT_ENERGY_LOW_ORDER` † | `0` | `1`: discrete upwinding of the energy operator (enforces the discrete maximum principle, first order; a safeguard, see [Heat transfer](../theory/heat-transfer.md)). |
 
 ## Wall treatment
 

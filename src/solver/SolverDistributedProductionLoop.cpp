@@ -1710,6 +1710,12 @@ namespace cbs
         //   CBS3D_TRANSIENT_ENERGY_THETA    1 BACKWARD EULER, 0.5 CN  (1)
         //   CBS3D_TRANSIENT_ENERGY_INITIAL  steady | restart          (steady)
         //   CBS3D_TRANSIENT_ENERGY_PRINT    CONSOLE EVERY N STEPS     (10)
+        //   CBS3D_TRANSIENT_ENERGY_LOW_ORDER 1 DISCRETE UPWINDING     (0)
+        //
+        // DMP MONITOR: LOWER BOUND = INLET TEMPERATURE (NO HEAT SINKS);
+        // UPPER BOUND = MAXIMUM OF THE INITIAL STEADY STATE WHEN f(0) IS THE
+        // LARGEST FACTOR OF THE RUN (A MONOTONE SCHEME CANNOT EXCEED THE
+        // STEADY STATE AT FULL POWER). EXCURSIONS GO TO transient_energy.csv.
         //
         // THE INITIAL FIELD IS THE IMPLICIT STEADY STATE AT f(0) (steady), OR
         // THE LOADED TEMPERATURE (restart, T_f = T). VTU EVERY
@@ -1754,9 +1760,32 @@ namespace cbs
             HeatPulse::update(s_);
             Real f_old = s_.heat_source_scale;
 
+            const TransientEnergySolver::MonotonicityReport& mono = energy.monotonicity();
+            if (s_.mpi_rank == 0)
+            {
+                std::cout << "  M-matrix check of J : " << mono.rows_with_negative_offdiagonal << " of "
+                          << mono.free_rows << " free rows have a negative off-diagonal entry ("
+                          << mono.fluid_rows_with_negative_offdiagonal << " fluid), worst -J_ij/|J_ii| = "
+                          << mono.worst_ratio
+                          << (mono.low_order ? "  [DISCRETE UPWINDING ON]\n" : "\n");
+            }
+
+            const Int nsteps = static_cast<Int>(std::ceil(end_time / dt - 1.0e-9));
+            Real f_max = f_old;
+            for (Int k = 1; k <= nsteps; ++k)
+            {
+                f_max = std::max(f_max, HeatPulse::factor(std::min(end_time, static_cast<Real>(k) * dt)));
+            }
+            const Real t_lower = s_.cfg.inlet_temperature;
+            Real t_upper = std::numeric_limits<Real>::quiet_NaN();
+
             if (initial == "steady")
             {
                 const TransientEnergySolver::StepReport steady = energy.solveSteady(f_old);
+                if (f_old >= f_max - 1.0e-12)
+                {
+                    t_upper = steady.t_max;
+                }
                 const Real check = energy.explicitResidualCheck(f_old);
                 if (s_.mpi_rank == 0)
                 {
@@ -1774,8 +1803,15 @@ namespace cbs
                         std::cout << ", explicit T_f update max|dT_f| = "
                                   << energy.lastFluidTemperatureChange() << " K";
                     }
-                    std::cout << (check < 1.0e-6 && energy.lastFluidTemperatureChange() < 1.0e-6
-                                      ? "  (MATRIX CHECK PASS)\n" : "  (MATRIX CHECK FAIL)\n");
+                    if (energy.monotonicity().low_order)
+                    {
+                        std::cout << "  (NOT COMPARABLE: DISCRETE UPWINDING CHANGES THE OPERATOR)\n";
+                    }
+                    else
+                    {
+                        std::cout << (check < 1.0e-6 && energy.lastFluidTemperatureChange() < 1.0e-6
+                                          ? "  (MATRIX CHECK PASS)\n" : "  (MATRIX CHECK FAIL)\n");
+                    }
                 }
                 if (!steady.converged)
                 {
@@ -1787,8 +1823,21 @@ namespace cbs
                 energy.loadFromState();
             }
             energy.storeToState();
+            if (s_.mpi_rank == 0)
+            {
+                std::cout << "  DMP bounds          : T >= " << t_lower << " K (inlet)";
+                if (std::isfinite(t_upper))
+                {
+                    std::cout << ", T <= " << t_upper << " K (steady at f = " << f_max << ")\n";
+                }
+                else
+                {
+                    std::cout << ", upper bound not checked (f(0) < max f)\n";
+                }
+            }
+            Real max_under = 0.0;
+            Real max_over = 0.0;
 
-            const Int nsteps = static_cast<Int>(std::ceil(end_time / dt - 1.0e-9));
             const Real vtu_dt = s_.cfg.vtu_output_every_sim_time;
             Real next_vtu = vtu_dt > 0.0 ? vtu_dt : 0.0;
 
@@ -1800,7 +1849,7 @@ namespace cbs
             {
                 csv.open("transient_energy.csv", std::ios::trunc);
                 csv << "step,time_s,power_factor,heat_input_W,stored_power_W,removed_power_W,"
-                       "t_min_K,t_max_K,coolant_t_max_K,krylov\n";
+                       "t_min_K,t_max_K,coolant_t_max_K,krylov,undershoot_K,overshoot_K\n";
                 csv << std::setprecision(10);
             }
 
@@ -1824,12 +1873,17 @@ namespace cbs
 
                 PointSampler::sample(s_, distributed_case_name, k);
 
+                const Real under = std::max(0.0, t_lower - r.t_min);
+                const Real over = std::isfinite(t_upper) ? std::max(0.0, r.t_max - t_upper) : 0.0;
+                max_under = std::max(max_under, under);
+                max_over = std::max(max_over, over);
+
                 if (s_.mpi_rank == 0)
                 {
                     csv << k << ',' << t_new << ',' << f_new << ',' << r.heat_input << ','
                         << r.stored_power << ',' << (r.heat_input - r.stored_power) << ','
                         << r.t_min << ',' << r.t_max << ',' << r.tf_max << ','
-                        << r.krylov_iterations << '\n';
+                        << r.krylov_iterations << ',' << under << ',' << over << '\n';
                     if (k % print_every == 0 || k == nsteps)
                     {
                         std::cout << "t=" << t_new << " s  f=" << f_new
@@ -1860,6 +1914,10 @@ namespace cbs
                     << "  steps         : " << nsteps << " (dt " << dt << " s, theta " << theta << ")\n"
                     << "  physical time : " << s_.cfg.rtime << " s\n"
                     << "  solve time    : " << (MPI_Wtime() - energy_start) << " s\n"
+                    << "  DMP           : max undershoot below inlet " << max_under
+                    << " K, max overshoot above steady full power "
+                    << (std::isfinite(t_upper) ? std::to_string(max_over) + " K" : std::string("not checked"))
+                    << "\n"
                     << "  stop reason   : transient energy end time reached\n";
             }
             return;

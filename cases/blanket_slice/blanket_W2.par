@@ -3,7 +3,8 @@
 #   COOLANT  : WATER AT 15.5 MPa, CONSTANT PROPERTIES AT 311.5 C (MEAN OF
 #              295/328 C), IAPWS-97: rho 701.3, cp 5795, k 0.5448, mu 8.3946e-5
 #              (blanket_wcll.matprop, ID 0); Pr = 0.89; T_sat = 344.8 C
-#   SOLID    : EUROFER97 (ID 1)
+#   SOLID    : EUROFER97 AT 600 K (ID 1): rho 7750, cp 552.4, k 29.85
+#              (SOURCES IN README.md)
 #   INLETS   : BC 511, TOTAL 0.5227 kg/s OVER THE 4 INLETS AT 295 C (568.15 K):
 #              1.65 m/s IN EVERY CHANNEL (WCLL FIRST-WALL CHANNELS, 10-CHANNEL
 #              COB LAYOUT, EDEMETTI ET AL. 2020 TABLE 11), Re = 2.1e5 / 1.4e5 /
@@ -11,12 +12,17 @@
 #   TURBULENCE: SSG/LRR-OMEGA (turbulence_model 2), WALL FUNCTION ON THE
 #              FLUID/SOLID INTERFACE (wall_treatment 1; NEEDS
 #              CBS3D_CHT_WALL_TREATMENT=1, NOT WITH CBS3D_TEMPERATURE_AFC);
-#              FIRST-NODE y+ ~ 45-100 ON THE h5 MESH (75 um). Pr_t = 0.9.
+#              FIRST-NODE y+ PER MESH IN README.md (242-278 ON hWallR 0.02).
+#              Pr_t = 0.9.
 #              INLET Tu = 5 %, nu_t/nu = 10.
 #   OUTLETS  : BC 520, 0 Pa GAUGE
 #   HEATING  : AS L2 (ONE FIFTH OF DEMO NOMINAL): 1.0e5 W/m2 ON BC 532 AND
 #              1.6e6 exp(-d/0.15 m) W/m3 IN THE EUROFER
 #   START    : FROM REST, OR A NATIVE CHECKPOINT / VTU OF A W2 RUN
+#   STEADY   : STOPS ON RelU < 2e-5 AFTER 20000 ITERATIONS (THE RSM v,w
+#              RESIDUAL LEVELS OFF NEAR 1e-5, DUCT BENCHMARK). NO TEMPERATURE
+#              TEST: THE STEADY TEMPERATURE ON THE CONVERGED FLOW IS SOLVED
+#              IMPLICITLY AT THE START OF pulse-implicit (MATRIX CHECK PRINTED)
 # LINES STARTING WITH # ARE COMMENTS.
 # ================================
 Pressure Field Solver (1 - Conjugate Gradient, 3 - PETSc AMG)
@@ -44,7 +50,7 @@ Output Controls - write_output write_time_output time_output_interval end_rtime
 Conjugate Gradient Convergence Tolerances - relToler absToler
 1.0e-8  1.0e-14
 Steady State Convergence Tolerances - vel_check l2norm_vel temp_check l2norm_temp
-1  1.0e-8  1  1.0e-9
+1  2.0e-5  0  1.0e-9
 Output Formats - paraview_output tecplot_output nusselt_calc nusselt_flag
 0  0  0  0
 Run Time Adjustable Option

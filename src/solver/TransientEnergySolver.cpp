@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <string>
 #include <vector>
@@ -553,11 +554,33 @@ namespace cbs
                                     static_cast<PetscInt>(col), v, ADD_VALUES), "MatSetValue");
         };
 
+        // OPTIONAL DISCRETE UPWINDING (HEADER: DISCRETE MAXIMUM PRINCIPLE)
+        const char* low_order_text = std::getenv("CBS3D_TRANSIENT_ENERGY_LOW_ORDER");
+        const bool low_order = low_order_text != nullptr && std::string(low_order_text) == "1";
+        if (low_order_text != nullptr && !low_order && std::string(low_order_text) != "0")
+        {
+            throw std::runtime_error("CBS3D_TRANSIENT_ENERGY_LOW_ORDER must be 0 or 1");
+        }
+
         for (Int ie = 1; ie <= s.cfg.nelem; ++ie)
         {
             Real mm[5][5];
             EnergyAssembly::elementOperator(s, ie, mm);
             const bool fluid = s.mat_elem(ie) == 0;
+            if (low_order)
+            {
+                for (Int a = 1; a <= 4; ++a)
+                {
+                    for (Int b = a + 1; b <= 4; ++b)
+                    {
+                        const Real d = std::max({0.0, -mm[a][b], -mm[b][a]});
+                        mm[a][b] += d;
+                        mm[b][a] += d;
+                        mm[a][a] -= d;
+                        mm[b][b] -= d;
+                    }
+                }
+            }
 
             PetscInt cols[4];
             for (Int b = 1; b <= 4; ++b)
@@ -634,7 +657,66 @@ namespace cbs
         check_petsc(MatAssemblyBegin(m.jacobian, MAT_FINAL_ASSEMBLY), "MatAssemblyBegin");
         check_petsc(MatAssemblyEnd(m.jacobian, MAT_FINAL_ASSEMBLY), "MatAssemblyEnd");
 
+        // ================================
+        // 5. M-MATRIX CHECK OF J (NEGATIVE OFF-DIAGONAL ENTRIES ON FREE ROWS)
+        // ================================
+        {
+            long long counts[3] = {0, 0, 0};
+            Real worst = 0.0;
+            for (PetscInt row = m.first_row; row < m.first_row + m.local_rows; ++row)
+            {
+                const std::size_t k = local_index(static_cast<Int>(row));
+                if (m.dirichlet[k] != 0)
+                {
+                    continue;
+                }
+                counts[0] += 1;
+                PetscInt ncols = 0;
+                const PetscInt* cols = nullptr;
+                const PetscScalar* vals = nullptr;
+                check_petsc(MatGetRow(m.jacobian, row, &ncols, &cols, &vals), "MatGetRow");
+                Real diag = 0.0;
+                Real most_negative = 0.0;
+                for (PetscInt j = 0; j < ncols; ++j)
+                {
+                    const Real v = static_cast<Real>(PetscRealPart(vals[j]));
+                    if (cols[j] == row)
+                    {
+                        diag = v;
+                    }
+                    else
+                    {
+                        most_negative = std::min(most_negative, v);
+                    }
+                }
+                check_petsc(MatRestoreRow(m.jacobian, row, &ncols, &cols, &vals), "MatRestoreRow");
+                const Real scale = std::abs(diag) > 0.0 ? std::abs(diag) : 1.0;
+                if (most_negative < -1.0e-12 * scale)
+                {
+                    counts[1] += 1;
+                    counts[2] += m.is_fluid_row[k] != 0 ? 1 : 0;
+                    worst = std::max(worst, -most_negative / scale);
+                }
+            }
+            long long global_counts[3] = {0, 0, 0};
+            Real global_worst = 0.0;
+            check_mpi(MPI_Allreduce(counts, global_counts, 3, MPI_LONG_LONG, MPI_SUM, MPI_COMM_WORLD),
+                      "monotonicity counts");
+            check_mpi(MPI_Allreduce(&worst, &global_worst, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD),
+                      "monotonicity worst");
+            monotonicity_.free_rows = global_counts[0];
+            monotonicity_.rows_with_negative_offdiagonal = global_counts[1];
+            monotonicity_.fluid_rows_with_negative_offdiagonal = global_counts[2];
+            monotonicity_.worst_ratio = global_worst;
+            monotonicity_.low_order = low_order;
+        }
+
         loadFromState();
+    }
+
+    const TransientEnergySolver::MonotonicityReport& TransientEnergySolver::monotonicity() const
+    {
+        return monotonicity_;
     }
 
     TransientEnergySolver::~TransientEnergySolver() = default;
@@ -889,6 +971,10 @@ namespace cbs
     Real TransientEnergySolver::explicitResidualCheck(Real) { return -1.0; }
     Real TransientEnergySolver::lastFluidTemperatureChange() const { return 0.0; }
     bool TransientEnergySolver::split() const { return false; }
+    const TransientEnergySolver::MonotonicityReport& TransientEnergySolver::monotonicity() const
+    {
+        return monotonicity_;
+    }
     Real TransientEnergySolver::heatInputAtFullPower() const { return 0.0; }
 }
 

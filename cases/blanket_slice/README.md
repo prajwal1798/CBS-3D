@@ -73,8 +73,16 @@ Q_out / Q_in within 2 %.
 `blanket_W2.par` is stage L2 at EU-DEMO WCLL coolant conditions: water at
 15.5 MPa entering at 295 C (568.15 K), constant properties at the mean
 311.5 C (`blanket_wcll.matprop`, IAPWS-97: rho 701.3 kg/m3, cp 5795 J/kg K,
-k 0.5448 W/m K, mu 8.3946e-5 Pa s, Pr 0.89; saturation 344.8 C), and
-1.65 m/s in every channel (0.5227 kg/s in total), the outlet velocity of the
+k 0.5448 W/m K, mu 8.3946e-5 Pa s, Pr 0.89; saturation 344.8 C), EUROFER97
+at 600 K (327 C, the middle of the expected steel range 568 to about 620 K):
+rho 7750 kg/m3 (measured at room temperature, Mergia & Boukos, J. Nucl. Mater.
+2008; with the cold geometry this keeps the steel mass right), c_p 552.4 J/kg K
+(their fit c_p = 2.696 T - 4.96e-3 T^2 + 3.335e-6 T^3, 300-900 K), k 29.85 W/m K
+(Tavassoli et al., J. Nucl. Mater. 329-333 (2004), fit 5.4308 + 0.13565 T
+- 2.3862e-4 T^2 + 1.3393e-7 T^3, as quoted by the UKAEA PROCESS code (verify
+against the EUROfusion Material Property Handbook)). Over 568-650 K c_p changes
+by +-3 % and k by 1 %. The laminar `blanket.matprop` keeps 7850 / 500 / 28.3.
+Velocity 1.65 m/s in every channel (0.5227 kg/s in total), the outlet velocity of the
 10-channel WCLL first-wall layout (Edemetti et al. 2020, Table 11; the WCLL
 first-wall channels run at about 1 to 4.5 m/s). Re = 2.1e5 / 1.4e5 / 1.4e5 /
 6.9e4 in channels 1-4. Heating as L2 (one fifth of nominal).

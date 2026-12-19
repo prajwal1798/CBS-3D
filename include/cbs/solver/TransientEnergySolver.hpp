@@ -40,6 +40,18 @@
 //             WHOLE RUN (dt AND theta FIXED); GMRES + ASM/ILU(1), PREFIX
 //             tenergy_.  THE STEADY STATE (-J U = r) IS SOLVED WITH ITS OWN
 //             OPERATOR AND THE SAME DEFAULTS.
+//
+//             DISCRETE MAXIMUM PRINCIPLE (DMP): WITH LUMPED C AND THETA = 1 THE
+//             STEP MATRIX A = C/dt - J IS AN M-MATRIX, AND THE UPDATE CANNOT
+//             CREATE NEW EXTREMA FOR ANY dt, WHEN EVERY OFF-DIAGONAL ENTRY OF J
+//             IS >= 0 (ROW SUMS OF J ARE ZERO).  GALERKIN CONVECTION, OBTUSE
+//             TETRAHEDRA IN THE CONDUCTION TERM AND THE KADER LINK CAN GIVE
+//             NEGATIVE ENTRIES; monotonicity() COUNTS THEM.
+//             CBS3D_TRANSIENT_ENERGY_LOW_ORDER=1 ADDS THE DISCRETE-UPWIND
+//             DIFFUSION OF ALGEBRAIC FLUX CORRECTION (KUZMIN) ELEMENT BY ELEMENT,
+//                 d_ab = max(0, -J_ab, -J_ba),  J_ab += d_ab, J_aa -= d_ab,
+//             WHICH REMOVES THE NEGATIVE ELEMENT ENTRIES (FIRST ORDER, MORE
+//             DIFFUSIVE; OFF BY DEFAULT, A SAFEGUARD ONLY).
 // ================================
 
 #include "cbs/core/Array.hpp"
@@ -61,6 +73,15 @@ namespace cbs
             Real t_min = 0.0;
             Real t_max = 0.0;
             Real tf_max = 0.0;           // MAXIMUM T_f (SPLIT MODE), ELSE T MAXIMUM OF FLUID NODES
+        };
+
+        struct MonotonicityReport
+        {
+            long long free_rows = 0;
+            long long rows_with_negative_offdiagonal = 0;   // J_ij < 0, i != j
+            long long fluid_rows_with_negative_offdiagonal = 0;
+            Real worst_ratio = 0.0;                         // max(-J_ij / |J_ii|)
+            bool low_order = false;
         };
 
         TransientEnergySolver(CBSStateSI& s,
@@ -92,11 +113,13 @@ namespace cbs
         Real lastFluidTemperatureChange() const;
 
         bool split() const;
+        const MonotonicityReport& monotonicity() const;
         Real heatInputAtFullPower() const;
 
     private:
         struct Impl;
         std::unique_ptr<Impl> impl_;
         Real last_tf_change_ = 0.0;
+        MonotonicityReport monotonicity_;
     };
 }
