@@ -24,6 +24,13 @@
 #   collect             f AND Nu OF EVERY ANALYSED RUN AGAINST Re, WITH THE
 #                       CORRELATIONS -> $DUCT_DIR/duct_benchmark_*
 #   status              YOUR JOBS AND THE LATEST PROGRESS LINE OF EACH RUN
+#   scale MESH "P1 P2 ..." [NIT]  STRONG SCALING: CASE R138 FOR NIT [500]
+#                       ITERATIONS (NO VTU, NO EARLY STOP) ON EACH P, WHOLE
+#                       EXCLUSIVE NODES (submit_mpi.sh ... nodes); MISSING
+#                       PARTITION SETS ARE MADE FIRST (ONE JOB EACH)
+#   scale-analyse MESH  t PER ITERATION, SPEEDUP, EFFICIENCY AND THE LIMIT OF
+#                       EVERY FINISHED scale RUN OF MESH (tools/scaling_study.py)
+#                       -> $DUCT_DIR/MESH/scaling.csv AND _time / _efficiency PLOTS
 #
 # SETTINGS  : ENVIRONMENT VARIABLES (DEFAULTS IN BRACKETS)
 #   DUCT_DIR    CASE ROOT            [$CBS3D_SCRATCH/cases/turbulent_duct_cht]
@@ -39,7 +46,7 @@
 # ================================
 
 set -euo pipefail
-usage() { sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 [[ "$#" -ge 1 ]] || usage
 
 source "$HOME/cbs3d_env.sh"
@@ -198,6 +205,45 @@ collect)
     [[ "${#FILES[@]}" -gt 0 ]] || { echo "ERROR: NO ANALYSED RUN UNDER $ROOT (RUN analyse FIRST)" >&2; exit 1; }
     python3 "$CBS3D_CODE/tools/duct_benchmark.py" collect "${FILES[@]}" --labels "${LABELS[@]}" \
         --out "$ROOT/duct_benchmark"
+    ;;
+
+# ================================
+# STRONG SCALING
+# ================================
+scale)
+    MESH="${1:?USAGE: duct_rsm.sh scale MESH \"P1 P2 ...\" [NIT]}"
+    PLIST="${2:?USAGE: duct_rsm.sh scale MESH \"P1 P2 ...\" [NIT]}"
+    NIT="${3:-500}"
+    mesh_lcw "$MESH" > /dev/null
+    DIR="$ROOT/$MESH"
+    [[ -s "$DIR/serial/$CASE.plt" ]] || { echo "ERROR: NO CASE IN $DIR; RUN setup $MESH FIRST" >&2; exit 1; }
+    PAR="$DIR/scaling_R138_${NIT}.par"
+    # NIT ITERATIONS, NO EARLY STOP, NO VTU OUTPUT (I/O IS NOT PART OF THE TEST)
+    awk -v n="$NIT" '/^#/ { print; next }
+         want == 1 { $1 = n; want = 0 }
+         want == 2 { $5 = 0; $NF = 1000000; want = 0 }
+         /ntime transient_on/ { want = 1 }
+         /steady_min_iterations/ { want = 2 }
+         { print }' "$(re_par R138)" > "$PAR"
+    export CBS3D_PAR="$PAR" CBS3D_MATPROP="$MATPROP"
+    unset CBS3D_CHECKPOINT_EVERY
+    for P in $PLIST; do
+        echo "== P = $P"
+        bash "$T/submit_mpi.sh" "$DIR" "$CASE" "$P" nodes 02:00:00
+    done
+    echo "THEN   : bash $T/duct_rsm.sh scale-analyse $MESH   (WHEN squeue IS EMPTY)"
+    ;;
+
+scale-analyse)
+    MESH="${1:?USAGE: duct_rsm.sh scale-analyse MESH}"
+    DIR="$ROOT/$MESH"
+    RUNS=()
+    for r in "$DIR"/run_"$CASE"_*; do
+        grep -q "master par: .*scaling_R138_" "$r/run_record.txt" 2>/dev/null && RUNS+=("$r")
+    done
+    [[ "${#RUNS[@]}" -ge 2 ]] || { echo "ERROR: FEWER THAN TWO scale RUNS IN $DIR" >&2; exit 1; }
+    python3 "$CBS3D_CODE/tools/scaling_study.py" "${RUNS[@]}" --out "$DIR/scaling" \
+        --mesh-summary "$DIR/serial/mesh_summary.json"
     ;;
 
 status)
