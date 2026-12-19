@@ -222,6 +222,8 @@ def mpl_axis(spec, ax):
         if t:
             getattr(ax, "set_%sticks" % a)(t)
             getattr(ax, "set_%sticklabels" % a)(["%g" % v for v in t])
+            from matplotlib.ticker import NullFormatter
+            getattr(ax, "%saxis" % a).set_minor_formatter(NullFormatter())
     ax.set_xlim(spec.get("xmin"), spec.get("xmax"))
     ax.set_ylim(spec.get("ymin"), spec.get("ymax"))
     ax.set_xlabel(_mpl_label(spec.get("xlabel", "")))
