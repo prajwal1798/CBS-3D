@@ -45,7 +45,10 @@
 #
 # OUTPUT    : <out>_benchmark.csv  ONE ROW: Re, Pr, f, Nu, REFERENCES, RATIOS, y+
 #             <out>_profile.csv    BISECTOR: y, y+, u+, -R_xy/k, R_ii/u_tau^2
-#             <out>_nu.{pdf,png} <out>_uplus.* <out>_stress.* <out>_section.*
+#             <out>_{nu,uplus,stress,section}.{tex,pdf,png} + <out>_*_sN.csv:
+#             PGFPLOTS FIGURES (tools/cbs_pgfplots.py): CBS3D BLACK WITH OPEN
+#             MARKERS, TEXTBOOK REFERENCES RED, LEGEND ABOVE THE AXES. THE .tex
+#             IS STANDALONE; ITS tikzpicture CAN BE PASTED INTO A PAPER.
 #
 # USAGE     : python3 tools/duct_benchmark.py RESULT.pvtu --stations PREFIX_stations.csv
 #                 [--par RUN.par] [--matprop RUN.matprop] [--window 25 35] [--x0 30]
@@ -53,7 +56,7 @@
 #             python3 tools/duct_benchmark.py collect A_benchmark.csv [B ...] --out PREFIX
 #                 (f AND Nu OF SEVERAL RUNS AGAINST Re, WITH THE CORRELATIONS)
 #
-# STATUS    : NUMPY; MATPLOTLIB FOR THE PLOTS. SQUARE DUCT CENTRED ON y = z = 0,
+# STATUS    : NUMPY; MATPLOTLIB (+ pdflatex IF PRESENT) FOR THE PLOTS. SQUARE DUCT CENTRED ON y = z = 0,
 #             FLOW +x, WATER = material 0 (duct_turb.geo).
 # ================================
 
@@ -275,64 +278,107 @@ def analyse(args):
 
 
 # ================================
-# PLOTS (NASA STYLE, tools/cbs_plotstyle.py)
+# FIGURES (PGFPLOTS + MATPLOTLIB PREVIEW, tools/cbs_pgfplots.py):
+# CBS3D BLACK WITH OPEN MARKERS, TEXTBOOK REFERENCES RED, LEGEND ABOVE
 # ================================
 def plot_run(out, sD, nu_s, win, nu_gn, nu_db, prof, section, re):
-    import cbs_plotstyle as cps
-    plt = cps.setup()
-
-    fig, ax = cps.figure()
+    import cbs_pgfplots as pgf
     ok = np.isfinite(nu_s)
-    ax.plot(sD[ok], nu_s[ok], **cps.line(0), label="CBS3D")
-    ax.axhline(nu_gn, **cps.line(1), label="Gnielinski")
-    ax.axhspan(0.9 * nu_gn, 1.1 * nu_gn, color="0.88", zorder=0)
-    ax.axhline(nu_db, **cps.line(2), label="Dittus-Boelter")
-    ax.axvspan(sD[win].min(), sD[win].max(), fill=False, hatch="///", lw=0.0, edgecolor="0.6", zorder=0)
-    ax.set_xlabel(cps.label("x/D_h"))
-    ax.set_ylabel(cps.label("Nu"))
-    ax.set_ylim(0.0, 2.0 * max(nu_gn, nu_db))
-    cps.legend(ax)
-    cps.save(fig, out + "_nu")
-    plt.close(fig)
+    xr = np.linspace(0.0, max(40.0, float(np.nanmax(sD))), 21)
+    pgf.render(dict(
+        xlabel=r"$x/D_h$", ylabel=r"$\mathrm{Nu}$", xmin=0.0, xmax=float(xr[-1]),
+        ymin=0.0, ymax=1.6 * max(nu_gn, nu_db),
+        hbands=[(0.9 * nu_gn, 1.1 * nu_gn, "red")], vbands=[(float(sD[win].min()), float(sD[win].max()))],
+        series=[dict(kind="cbs", k=0, x=sD[ok], y=nu_s[ok], label="CBS3D", every=2),
+                dict(kind="ref", k=0, x=xr, y=np.full(len(xr), nu_gn), label=r"Gnielinski ($\pm$10\,\%)", every=2),
+                dict(kind="ref", k=1, x=xr, y=np.full(len(xr), nu_db), label="Dittus--Boelter", every=2)]),
+        out + "_nu")
 
-    fig, ax = cps.figure()
-    yp = np.geomspace(1.0, max(10.0, np.nanmax(prof["yplus"])), 200)
-    ax.semilogx(prof["yplus"], prof["uplus"], **cps.marker(0, every=3), label="CBS3D, bisector")
-    ax.semilogx(yp[yp > 11.0], np.log(yp[yp > 11.0]) / KAPPA + B_LOG, **cps.line(1), label="Log law")
-    ax.semilogx(yp[yp < 11.0], yp[yp < 11.0], **cps.line(2), label="u+ = y+")
-    ax.set_xlabel(cps.label("y+"))
-    ax.set_ylabel(cps.label("u+"))
-    cps.legend(ax, loc="upper left")
-    cps.save(fig, out + "_uplus")
-    plt.close(fig)
+    yp = prof["yplus"]
+    ymax = float(np.nanmax(yp)) * 1.3
+    yl = np.geomspace(11.0, ymax, 40)
+    yv = np.geomspace(1.0, 11.0, 20)
+    pgf.render(dict(
+        xlabel=r"$y^+$", ylabel=r"$u^+$", xmode="log", xmin=1.0, xmax=ymax, ymin=0.0,
+        series=[dict(kind="cbs", k=0, x=yp, y=prof["uplus"], label="CBS3D, wall bisector", every=2),
+                dict(kind="ref", k=0, x=yl, y=np.log(yl) / KAPPA + B_LOG,
+                     label=r"Log law, $\kappa=0.41$, $B=5.2$", marks=False),
+                dict(kind="ref", k=1, x=yv, y=yv, label=r"$u^+=y^+$", marks=False)]),
+        out + "_uplus")
 
     if "structure" in prof:
-        fig, ax = cps.figure()
-        ax.semilogx(prof["yplus"], prof["structure"], **cps.marker(0, every=3), label="-R_xy/k")
-        ax.semilogx(prof["yplus"], prof["Rxx"], **cps.marker(1, every=3), label="R_xx/u_tau^2")
-        ax.semilogx(prof["yplus"], prof["Ryy"], **cps.marker(2, every=3), label="R_yy/u_tau^2")
-        ax.semilogx(prof["yplus"], prof["Rzz"], **cps.marker(3, every=3), label="R_zz/u_tau^2")
-        for k_, v in enumerate((MODEL_STRUCTURE,) + MODEL_NORMAL):
-            ax.axhline(v, **cps.line(2), label="Model log-layer equilibrium" if k_ == 0 else None)
-        ax.set_xlabel(cps.label("y+"))
-        ax.set_ylabel(cps.label("Stress ratio"))
-        cps.legend(ax, loc="upper right")
-        cps.save(fig, out + "_stress")
-        plt.close(fig)
+        xe = np.array([yp.min(), yp.max()])
+        ser = [dict(kind="cbs", k=0, x=yp, y=prof["structure"], label=r"$-\overline{u'v'}/k$", every=2),
+               dict(kind="cbs", k=1, x=yp, y=prof["Rxx"], label=r"$\overline{u'u'}/u_\tau^2$", every=2),
+               dict(kind="cbs", k=2, x=yp, y=prof["Ryy"], label=r"$\overline{v'v'}/u_\tau^2$", every=2),
+               dict(kind="cbs", k=3, x=yp, y=prof["Rzz"], label=r"$\overline{w'w'}/u_\tau^2$", every=2)]
+        for i, v in enumerate((MODEL_STRUCTURE,) + MODEL_NORMAL):
+            ser.append(dict(kind="ref", k=0, x=xe, y=[v, v], marks=False,
+                            label="Model equilibrium" if i == 0 else None))
+        pgf.render(dict(xlabel=r"$y^+$", ylabel="Stress ratio", xmode="log", ymin=0.0,
+                        ymax=1.15 * max(MODEL_NORMAL), legend_columns=3, series=ser), out + "_stress")
 
+    plot_section(out, section, re)
+    print("FIGURES: %s_{nu,uplus,stress,section}.{tex,pdf,png} (+ _sN.csv DATA)" % out)
+
+
+def plot_section(out, section, re):
+    # ================================
+    # u/U_b CONTOURS (BLACK, LABELLED) AND SECONDARY-FLOW VECTORS
+    # ================================
+    import cbs_pgfplots as pgf
+    plt = pgf.mpl_setup()
     GYn, GZn, V = section
-    fig, ax = cps.figure(3.5, 3.5)
-    cs = ax.contour(GZn, GYn, V[..., 0], levels=np.linspace(0.3, 1.2, 10), colors="black", linewidths=0.5)
-    ax.clabel(cs, fmt="%.1f", fontsize=6)
-    st = max(1, GYn.shape[0] // 16)
-    ax.quiver(GZn[::st, ::st], GYn[::st, ::st], V[::st, ::st, 2], V[::st, ::st, 1], color="black", width=0.003)
-    ax.set_aspect("equal")
-    ax.set_xlabel(cps.label("z/D_h"))
-    ax.set_ylabel(cps.label("y/D_h"))
-    ax.set_title("Re = %.3g: u/U_b and in-plane velocity" % re, fontsize=8)
-    cps.save(fig, out + "_section")
-    plt.close(fig)
-    print("PLOTS  : %s_{nu,uplus,stress,section}.pdf/.png" % out)
+    levels = np.round(np.arange(0.5, 1.25, 0.1), 2)
+    fig0, ax0 = plt.subplots()
+    cs = ax0.contour(GZn, GYn, V[..., 0], levels=levels)
+    xs, ys, labels = [], [], []
+    for lev, segs in zip(cs.levels, cs.allsegs):
+        for seg in segs:
+            if len(seg) < 4:
+                continue
+            xs += list(seg[:, 0]) + [None]
+            ys += list(seg[:, 1]) + [None]
+            # LABEL ONLY LONG CONTOURS, AWAY FROM THE WALLS AND FROM OTHER LABELS (NO CLUTTER IN CORNERS)
+            if np.sum(np.hypot(*np.diff(seg, axis=0).T)) < 0.25:
+                continue
+            inner = seg[np.max(np.abs(seg), axis=1) < 0.40]
+            if len(inner) == 0:
+                continue
+            m = inner[len(inner) // 2]
+            if any(np.hypot(m[0] - a, m[1] - b) < 0.15 for a, b, _ in labels):
+                continue
+            labels.append((float(m[0]), float(m[1]), float(lev)))
+    plt.close(fig0)
+    st = max(1, GYn.shape[0] // 14)
+    qz, qy = GZn[::st, ::st].ravel(), GYn[::st, ::st].ravel()
+    qw, qv = V[::st, ::st, 2].ravel(), V[::st, ::st, 1].ravel()
+    good = np.isfinite(qw) & np.isfinite(qv)
+    vmax = float(np.nanmax(np.hypot(qw, qv))) if good.any() else 1.0
+    scale = 0.06 / vmax
+    qfile = os.path.basename(out) + "_quiver.csv"
+    with open(os.path.join(os.path.dirname(os.path.abspath(out)), qfile), "w") as handle:
+        handle.write("z,y,u,v\n")
+        for a, b, c, d in zip(qz[good], qy[good], qw[good] * scale, qv[good] * scale):
+            handle.write("%.6g,%.6g,%.6g,%.6g\n" % (a, b, c, d))
+    tex = [r"\addplot[black, line width=0.4pt, -{Stealth[length=2.2pt]}, quiver={u=\thisrow{u}, v=\thisrow{v}}]"
+           r" table[x=z, y=y, col sep=comma] {%s};" % qfile]
+    tex += [r"\node[font=\scriptsize, fill=white, inner sep=0.5pt] at (axis cs:%.4f,%.4f) {%.1f};" % l for l in labels]
+
+    def extra(ax):
+        ax.quiver(qz[good], qy[good], qw[good] * scale, qv[good] * scale, angles="xy", scale_units="xy", scale=1.0,
+                  width=0.003, color="black")
+        for x, y, lev in labels:
+            ax.text(x, y, "%.1f" % lev, fontsize=6, ha="center", va="center",
+                    bbox=dict(facecolor="white", edgecolor="none", pad=0.3))
+        ax.set_aspect("equal")
+
+    pgf.render(dict(
+        xlabel=r"$z/D_h$", ylabel=r"$y/D_h$", xmin=-0.5, xmax=0.5, ymin=-0.5, ymax=0.5, width_cm=7.0, height_cm=7.0,
+        axis_keys=["title={$u/U_b$ contours and in-plane velocity, $\\mathrm{Re}=%s$, peak $%.2f\\,\\%%$ of $U_b$}"
+                   % ("{:,}".format(int(round(re))).replace(",", "\\,"), 100.0 * vmax)],
+        series=[dict(kind="cbs", k=0, x=xs, y=ys, marks=False)], extra_tex=tex, extra_mpl=extra),
+        out + "_section")
 
 
 # ================================
@@ -359,25 +405,21 @@ def collect(argv):
         for lab, r in zip(labels, rows):
             w.writerow(dict(run=lab, **r))
 
-    import cbs_plotstyle as cps
-    plt = cps.setup()
+    import cbs_pgfplots as pgf
     pr = float(rows[0]["Pr"])
-    re = np.geomspace(1.0e4, 3.0e5, 100)
-    for name, key, refs in (("f", "f_cbs", [("Petukhov", petukhov(re))]),
-                            ("Nu", "Nu_cbs", [("Gnielinski", gnielinski(re, pr, petukhov(re))),
-                                              ("Dittus-Boelter", dittus_boelter(re, pr))])):
-        fig, ax = cps.figure()
-        for k_, (lab, y) in enumerate(refs):
-            ax.loglog(re, y, **cps.line(k_), label=lab)
-        if name == "Nu":
-            ax.fill_between(re, 0.9 * refs[0][1], 1.1 * refs[0][1], color="0.88", zorder=0)
-        for k_, (lab, r) in enumerate(zip(labels, rows)):
-            ax.loglog(float(r["Re"]), float(r[key]), **cps.marker(k_), label=lab)
-        ax.set_xlabel(cps.label("Re_Dh"))
-        ax.set_ylabel(cps.label(name))
-        cps.legend(ax)
-        cps.save(fig, a.out + "_" + name)
-        plt.close(fig)
+    re = np.geomspace(1.0e4, 3.0e5, 60)
+    runs = [dict(kind="cbs", k=k_, x=[float(r["Re"])], y=None, label=lab.replace("_", r"\_"), line=False)
+            for k_, (lab, r) in enumerate(zip(labels, rows))]
+    fser = [dict(kind="ref", k=0, x=re, y=petukhov(re), label="Petukhov", marks=False)]
+    nser = [dict(kind="ref", k=0, x=re, y=gnielinski(re, pr, petukhov(re)), label="Gnielinski", marks=False),
+            dict(kind="ref", k=1, x=re, y=dittus_boelter(re, pr), label="Dittus--Boelter", every=6)]
+    for r_, r in zip(runs, rows):
+        fser.append(dict(r_, y=[float(r["f_cbs"])]))
+        nser.append(dict(r_, y=[float(r["Nu_cbs"])]))
+    pgf.render(dict(xlabel=r"$\mathrm{Re}_{D_h}$", ylabel=r"Darcy friction factor $f$", xmode="log", ymode="log",
+                    xmin=1.0e4, xmax=3.0e5, series=fser), a.out + "_f")
+    pgf.render(dict(xlabel=r"$\mathrm{Re}_{D_h}$", ylabel=r"$\mathrm{Nu}$", xmode="log", ymode="log",
+                    xmin=1.0e4, xmax=3.0e5, series=nser), a.out + "_Nu")
     print("WROTE  : %s_collect.csv, %s_f.*, %s_Nu.*" % (a.out, a.out, a.out))
 
 

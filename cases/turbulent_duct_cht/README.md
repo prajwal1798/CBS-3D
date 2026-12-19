@@ -88,7 +88,7 @@ the login node; the heavy steps go to SLURM.
 ```bash
 bash $T/duct_rsm.sh setup M2                 # MESH + CONVERSION + PARTITIONS 64, 128
 bash $T/duct_rsm.sh smoke M2 R138            # 300 ITERATIONS, 30 MIN
-bash $T/duct_rsm.sh run M2 R138              # STEADY, UNTIL RelU < 1e-8 AND RelT < 1e-9
+bash $T/duct_rsm.sh run M2 R138              # STEADY, UNTIL RelU < 2e-5 (ABOVE THE RSM v,w NOISE FLOOR) AND RelT < 1e-9
 bash $T/duct_rsm.sh status
 bash $T/duct_rsm.sh energy <RUN_DIR>         # OPTIONAL: IMPLICIT STEADY ENERGY ON THE FROZEN FLOW
 bash $T/duct_rsm.sh analyse <RUN_DIR>        # -> <RUN_DIR>/post/duct_*

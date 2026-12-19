@@ -209,7 +209,8 @@ def main():
             row("  w", "w_rel", None)
             row("pressure", "p_rel", None)
             if csv.col("sa_rel"):
-                row("SA nu~", "sa_rel", args.sa_target)
+                # sa_rel IS SA nu~ (turbulence_model 1) OR THE SIX REYNOLDS STRESSES (turbulence_model 2)
+                row("turbulence", "sa_rel", args.sa_target)
             if (csv.col("T_rel") or [0])[-1] > 0:
                 row("temperature", "T_rel", None)
 

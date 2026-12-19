@@ -19,14 +19,15 @@
 #   VERDICT     FASTEST P (SMALLEST t_it), AND THE LARGEST P WITH E >= 0.7 AND
 #               E >= 0.5: THE PRACTICAL LIMIT OF THIS MESH ON THIS MACHINE
 #
-# OUTPUT    : <out>.csv, <out>_time.{pdf,png} (t_it AND IDEAL AGAINST P),
-#             <out>_efficiency.{pdf,png} (E AGAINST N/P)
+# OUTPUT    : <out>.csv, <out>_time.{tex,pdf,png} (t_it AND IDEAL AGAINST P),
+#             <out>_efficiency.{tex,pdf,png} (E AGAINST P, LABELLED WITH N/P);
+#             PGFPLOTS STYLE VIA tools/cbs_pgfplots.py
 #
 # USAGE     : python3 tools/scaling_study.py RUN_DIR [RUN_DIR ...] --out PREFIX
 #                 [--mesh-summary serial/mesh_summary.json] [--skip 50] [--no-plots]
 #             RUNS WITH THE SAME P: THE FASTEST IS KEPT (LEAST DISTURBED)
 #
-# STATUS    : STANDARD LIBRARY + NUMPY; MATPLOTLIB FOR THE PLOTS.
+# STATUS    : STANDARD LIBRARY + NUMPY; MATPLOTLIB (+ pdflatex IF PRESENT) FOR THE PLOTS.
 # ================================
 
 from __future__ import print_function
@@ -142,40 +143,43 @@ def main():
     if a.no_plots:
         return
 
-    import cbs_plotstyle as cps
-    plt = cps.setup()
+    # ================================
+    # PGFPLOTS FIGURES (tools/cbs_pgfplots.py): CBS3D BLACK MARKERS, IDEAL IN RED,
+    # LEGEND ABOVE THE AXES
+    # ================================
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cbs_pgfplots as pgf
     P = np.array([r["ranks"] for r in rows], float)
     t = np.array([r["t_it"] for r in rows])
     E = np.array([r["efficiency"] for r in rows])
+    pgf.render(dict(
+        xlabel="MPI ranks $P$", ylabel="Time per iteration (s)", xmode="log", ymode="log",
+        series=[dict(kind="cbs", k=0, x=P, y=t, label="CBS3D"),
+                dict(kind="ref", k=0, x=P, y=t0 * p0 / P, label="Ideal, $t \\propto 1/P$", marks=False)]),
+        a.out + "_time")
 
-    fig, ax = cps.figure()
-    both = dict(cps.marker(0))
-    both.update(cps.line(0))
-    ax.loglog(P, t, label="CBS3D", **both)
-    ax.loglog(P, t0 * p0 / P, label="Ideal", **cps.line(1))
-    ax.set_xlabel(cps.label("MPI ranks"))
-    ax.set_ylabel(cps.label("Time per iteration", "s"))
-    cps.legend(ax)
-    cps.save(fig, a.out + "_time")
-    plt.close(fig)
-
+    lab = ["%d" % q for q in P]
     if ntet:
-        fig, ax = cps.figure()
-        npr = np.array([r["tets_per_rank"] for r in rows])
-        both = dict(cps.marker(0))
-        both.update(cps.line(0))
-        ax.semilogx(npr, E, **both)
-        ax.axhline(1.0, **cps.line(1))
-        ax.axhline(0.7, **cps.line(2))
-        ax.axhline(0.5, **cps.line(3))
-        for x, y, p in zip(npr, E, P):
-            ax.annotate("%d" % p, (x, y), textcoords="offset points", xytext=(3, 4), fontsize=6)
-        ax.invert_xaxis()
-        ax.set_xlabel(cps.label("Tetrahedra per rank"))
-        ax.set_ylabel(cps.label("Parallel efficiency"))
-        cps.save(fig, a.out + "_efficiency")
-        plt.close(fig)
+        lab = ["%dk" % round(r["tets_per_rank"] / 1000.0) for r in rows]
+    tex = [r"\node[font=\scriptsize, anchor=south west] at (axis cs:%g,%g) {%s};" % (x, y, l)
+           for x, y, l in zip(P, E, lab)]
+    tex.append(r"\node[font=\scriptsize, anchor=north west] at (rel axis cs:0.02,0.98) {Labels: tetrahedra per rank};"
+               if ntet else "")
 
+    def extra(ax):
+        for x, y, l in zip(P, E, lab):
+            ax.annotate(l, (x, y), textcoords="offset points", xytext=(3, 3), fontsize=7)
+        if ntet:
+            ax.text(0.02, 0.98, "Labels: tetrahedra per rank", transform=ax.transAxes, fontsize=7, va="top")
+
+    pgf.render(dict(
+        xlabel="MPI ranks $P$", ylabel="Parallel efficiency $E$", xmode="log", ymin=0.0, ymax=1.3,
+        hbands=[(0.7, 1.0, "black")],
+        series=[dict(kind="cbs", k=0, x=P, y=E, label="CBS3D (relative to $P=%d$)" % p0),
+                dict(kind="ref", k=0, x=[P.min(), P.max()], y=[1.0, 1.0], label="Ideal", marks=False)],
+        extra_tex=tex, extra_mpl=extra),
+        a.out + "_efficiency")
+    print("FIGURES: %s_{time,efficiency}.{tex,pdf,png} (+ _sN.csv DATA); GREY BAND = 0.7 <= E <= 1" % a.out)
 
 if __name__ == "__main__":
     main()

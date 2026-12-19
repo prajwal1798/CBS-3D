@@ -14,7 +14,7 @@
 #              (wall_treatment 1; NEEDS CBS3D_CHT_WALL_TREATMENT=1, NOT WITH
 #              CBS3D_TEMPERATURE_AFC), Pr_t = 0.9
 #   STEADY   : LOCAL TIME STEPPING, FLOW + ENERGY TOGETHER (AS BLANKET W2);
-#              STOPS ON RelU < 1e-8 AND RelT < 1e-9 AFTER 10000 ITERATIONS,
+#              STOPS ON RelU < 2e-5 AND RelT < 1e-9 AFTER 10000 ITERATIONS,
 #              AT MOST 200000; VTU EVERY 20000 ITERATIONS AND AT THE END
 #   REFERENCE: PETUKHOV f, GNIELINSKI AND DITTUS-BOELTER Nu, LOG LAW
 #              (tools/duct_benchmark.py)
@@ -45,7 +45,7 @@ Output Controls - write_output write_time_output time_output_interval end_rtime
 Conjugate Gradient Convergence Tolerances - relToler absToler
 1.0e-8  1.0e-14
 Steady State Convergence Tolerances - vel_check l2norm_vel temp_check l2norm_temp
-1  1.0e-8  1  1.0e-9
+1  2.0e-5  1  1.0e-9
 Output Formats - paraview_output tecplot_output nusselt_calc nusselt_flag
 0  0  0  0
 Run Time Adjustable Option
