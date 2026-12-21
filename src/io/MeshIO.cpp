@@ -7,6 +7,7 @@
 #include "cbs/preprocess/NuclearHeating.hpp"
 
 #include <cctype>
+#include <cstdlib>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -781,6 +782,7 @@ namespace cbs
             bool have_sa = false;
             bool have_nuclear = false;
             bool have_rsm = false;
+            bool have_heat_flux = false;
 
             while (read_data_line(in, label))
             {
@@ -794,6 +796,18 @@ namespace cbs
 
                     read_nuclear_heating_controls_after_label(in, s);
                     have_nuclear = true;
+                }
+                else if (lower_label(label).find("ggdh_heat_flux") != std::string::npos)
+                {
+                    std::string line;
+                    if (have_heat_flux || !read_data_line(in, line))
+                        throw std::runtime_error("MeshIO - missing or duplicate ggdh_heat_flux data");
+                    std::istringstream iss(line);
+                    std::string extra;
+                    if (!(iss >> s.cfg.rsm_heat_flux_model >> s.cfg.rsm_heat_flux_c_theta)
+                        || (iss >> extra))
+                        throw std::runtime_error("MeshIO - ggdh_heat_flux expects model C_theta");
+                    have_heat_flux = true;
                 }
                 else if (lower_label(label).find("reynolds_stress") != std::string::npos)
                 {
@@ -2002,6 +2016,27 @@ namespace cbs
                 throw std::runtime_error(
                     "MeshIO::readParameterFile - Reynolds-stress realizability must be 0 or 1");
             }
+        }
+
+        if (s.cfg.rsm_heat_flux_model < 0 || s.cfg.rsm_heat_flux_model > 1 ||
+            !(s.cfg.rsm_heat_flux_c_theta > 0.0) ||
+            !std::isfinite(s.cfg.rsm_heat_flux_c_theta))
+            throw std::runtime_error("MeshIO - invalid GGDH model or C_theta");
+
+        if (s.cfg.rsm_heat_flux_model == 1)
+        {
+            const auto enabled = [](const char* name)
+            {
+                const char* value = std::getenv(name);
+                return value && *value && std::string(value) != "0";
+            };
+            if (s.cfg.turbulence_on != 1 || s.cfg.turbulence_model != 2 ||
+                s.cfg.temp_calc < 1 || s.cfg.turbulent_thermal_diffusivity_on != 1 ||
+                s.cfg.rsm_wall_treatment != 0 || s.cfg.rsm_realizability != 1 ||
+                enabled("CBS3D_CHT_WALL_TREATMENT") || enabled("CBS3D_TEMPERATURE_AFC"))
+                throw std::runtime_error(
+                    "MeshIO - GGDH phase 1 requires energy, RSM, PSD projection, wall-resolved "
+                    "CHT and AFC disabled; wall functions and tensor AFC are not yet verified");
         }
 
         if (s.cfg.turbulent_thermal_diffusivity_on < 0 ||

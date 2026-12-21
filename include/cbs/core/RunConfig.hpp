@@ -381,6 +381,11 @@ namespace cbs
         //        PROJECTION OF THE FULL TENSOR
         Int rsm_realizability = 1;
 
+        // OPTIONAL DALY-HARLOW TURBULENT HEAT-FLUX CLOSURE (WALL-RESOLVED ONLY).
+        // 0 = EXISTING SCALAR SGDH; 1 = GGDH, C_theta USER-SPECIFIED.
+        Int rsm_heat_flux_model = 0;
+        Real rsm_heat_flux_c_theta = 0.3;
+
         // SET BY THE .par READER WHEN THE reynolds_stress BLOCK IS PRESENT.
         Int rsm_block_present = 0;
 

@@ -424,6 +424,8 @@ namespace cbs::native_archive
                         number_attribute(m, "turbulence_model", static_cast<double>(s.cfg.turbulence_model));
                         number_attribute(m, "rsm_wall_treatment", static_cast<double>(s.cfg.rsm_wall_treatment));
                         number_attribute(m, "turbulent_prandtl", static_cast<double>(s.cfg.sa_prandtl_t));
+                        number_attribute(m, "rsm_heat_flux_model", static_cast<double>(s.cfg.rsm_heat_flux_model));
+                        number_attribute(m, "rsm_heat_flux_c_theta", static_cast<double>(s.cfg.rsm_heat_flux_c_theta));
                         number_attribute(m, "cht_wall_treatment",
                                          turbulence::CHTWallModelCoupling::enabled(s) ? 1.0 : 0.0);
                         number_attribute(m, "cht_wall_split", split_active(s) ? 1.0 : 0.0);

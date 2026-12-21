@@ -20,6 +20,7 @@
 #include "cbs/timestep/TimeStep.hpp"
 
 #include "cbs/turbulence/SpalartAllmaras.hpp"
+#include "cbs/turbulence/RSMHeatFlux.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -261,7 +262,10 @@ namespace cbs
                                     + std::to_string(ie));
                             }
 
-                            const Real alpha_eff = s.k_eff_e(ie) / s.rho_cp_e(ie);
+                            const Real k_bound = s.cfg.rsm_heat_flux_model == 1
+                                ? turbulence::conductivityBound(turbulence::thermalConductivity(s, ie))
+                                : s.k_eff_e(ie);
+                            const Real alpha_eff = k_bound / s.rho_cp_e(ie);
                             diff = std::max(diff, alpha_eff);
                         }
                     }

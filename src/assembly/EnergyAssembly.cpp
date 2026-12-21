@@ -30,6 +30,7 @@
 // ================================
 
 #include "cbs/assembly/EnergyAssembly.hpp"
+#include "cbs/turbulence/RSMHeatFlux.hpp"
 
 #include <cmath>
 #include <stdexcept>
@@ -448,44 +449,17 @@ namespace cbs
             // EXPLICITLY ONLY FOR BC 532 IN add_prescribed_heat_flux().
             const Real volume = s.detJ(ie) / 6.0;
 
-            // LAMINAR AND SOLID CALCULATION:
-            //
-            //     k_used = k_e
-            //
-            // TURBULENT FLUID HEAT-TRANSFER CALCULATION:
-            //
-            //     k_used = k_eff_e
-            //
-            // WHERE:
-            //
-            //     k_eff_e = k_e + rho cp nu_t / Pr_t
-            //
-            // THE TURBULENT ADDITION IS NEVER APPLIED IN SOLID ELEMENTS.
-            Real k = s.k_e(ie);
-
-            if (s.cfg.turbulence_on > 0 &&
-                s.cfg.turbulent_thermal_diffusivity_on > 0 &&
-                is_fluid_element(s, ie))
-            {
-                k = s.k_eff_e(ie);
-            }
-
-            if (k <= 0.0 || !std::isfinite(k))
-            {
-                throw std::runtime_error(
-                    "EnergyAssembly::assembleStep4Rhs - invalid effective thermal conductivity at element "
-                    + std::to_string(ie));
-            }
+            const auto K = turbulence::thermalConductivity(s, ie);
+            const Real dT[3] = {dTdx, dTdy, dTdz};
+            Real KgradT[3] = {};
+            for (Int i = 0; i < 3; ++i)
+                for (Int j = 0; j < 3; ++j)
+                    KgradT[i] += K[i][j] * dT[j];
 
             for (Int a = 1; a <= s.cfg.nep; ++a)
-            {
-                const Real gradNi_dot_gradT =
-                    grad(s, ie, 1, a) * dTdx +
-                    grad(s, ie, 2, a) * dTdy +
-                    grad(s, ie, 3, a) * dTdz;
+                for (Int i = 0; i < 3; ++i)
+                    lrhs[a] -= volume * grad(s, ie, i + 1, a) * KgradT[i];
 
-                lrhs[a] -= k * volume * gradNi_dot_gradT;
-            }
         }
 
 
@@ -836,24 +810,14 @@ namespace cbs
             }
         }
 
-        Real k = s.k_e(ie);
-        if (s.cfg.turbulence_on > 0 &&
-            s.cfg.turbulent_thermal_diffusivity_on > 0 &&
-            is_fluid_element(s, ie))
-        {
-            k = s.k_eff_e(ie);
-        }
-
+        const auto K = turbulence::thermalConductivity(s, ie);
         for (Int a = 1; a <= s.cfg.nep; ++a)
-        {
             for (Int b = 1; b <= s.cfg.nep; ++b)
-            {
-                M[a][b] -= k * volume *
-                    (grad(s, ie, 1, a) * grad(s, ie, 1, b) +
-                     grad(s, ie, 2, a) * grad(s, ie, 2, b) +
-                     grad(s, ie, 3, a) * grad(s, ie, 3, b));
-            }
-        }
+                for (Int i = 0; i < 3; ++i)
+                    for (Int j = 0; j < 3; ++j)
+                        M[a][b] -= volume * grad(s, ie, i + 1, a) *
+                            K[i][j] * grad(s, ie, j + 1, b);
+
     }
 
 
