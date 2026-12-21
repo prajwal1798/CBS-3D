@@ -13,6 +13,7 @@
 
 #include "cbs/solver/Solver.hpp"
 
+#include "cbs/assembly/ContinuityDiagnostics.hpp"
 #include "cbs/assembly/EnergyAssembly.hpp"
 #include "cbs/assembly/HeatPulse.hpp"
 #include "cbs/assembly/MomentumAssembly.hpp"
@@ -2288,6 +2289,19 @@ namespace cbs
                 stop_now ||
                 iteration == s_.cfg.ntime;
 
+            // MEASURE THE FINAL VELOCITY, AFTER STEP 3 CONSTRAINTS AND HALO
+            // UPDATE. ONLY AT CONSOLE CADENCE; NOT A CONVERGENCE CRITERION.
+            cbs::continuity::Metrics physical_continuity{};
+            if (print_iteration)
+            {
+                const auto local = cbs::continuity::evaluateLocal(s_);
+                check_mpi(
+                    MPI_Allreduce(local.data(), physical_continuity.data(),
+                        static_cast<int>(local.size()), MPI_DOUBLE, MPI_SUM,
+                        MPI_COMM_WORLD),
+                    "MPI_Allreduce physical continuity");
+            }
+
             if (s_.mpi_rank == 0 && print_iteration)
             {
                 std::cout
@@ -2356,6 +2370,25 @@ namespace cbs
                     << metrics.maximum_velocity_correction
                     << "  wall=" << global_iteration_seconds
                     << " s\n";
+
+                const auto& m = physical_continuity;
+                if (m[0] > 0.0)
+                {
+                    const Real net = m[5] - m[4];
+                    std::cout << "CONTINUITY_POST"
+                        << " Qin_m3s=" << m[4]
+                        << " Qout_m3s=" << m[5]
+                        << " Qnet_m3s=" << net
+                        << " divIntegral_m3s=" << m[1]
+                        << " divL1_m3s=" << m[2]
+                        << " divRMS_1s=" << std::sqrt(m[3] / m[0])
+                        << " divMinusExterior_m3s=" << m[1] - net;
+                    if (m[4] > 0.0)
+                        std::cout << " relImbalance=" << std::abs(net) / m[4];
+                    else
+                        std::cout << " relImbalance=NA";
+                    std::cout << '\n';
+                }
             }
 
             if (stop_now)

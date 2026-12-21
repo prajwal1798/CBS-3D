@@ -173,6 +173,17 @@ if (CBS3D_BUILD_SOURCE_VALIDATION)
         NAME step4_solid_volumetric_source
         COMMAND cbs3d_source_validation
     )
+
+    add_executable(cbs3d_continuity_validation
+        tests/ContinuityDiagnosticsVerification.cpp
+    )
+    target_include_directories(cbs3d_continuity_validation PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    )
+    target_compile_features(cbs3d_continuity_validation PRIVATE cxx_std_20)
+    add_test(NAME physical_continuity
+        COMMAND cbs3d_continuity_validation)
+
 endif()
 
 #==============================================================================

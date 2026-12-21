@@ -217,3 +217,37 @@ isolation, and invalid omega/stress rejection. The four prior solid-source
 tests and existing RSM verification passed. No MPI/PETSc/HDF5 integration
 or physical benchmark run was performed in this environment. Rebuild on
 Sunbird2 and verify those targets before accepting a production change.
+
+## Phase 2A: independent post-projection continuity
+
+The distributed production loop emits `CONTINUITY_POST` at console
+cadence after Step 3, strong velocity constraints and ghost synchronization.
+This is a diagnostic only, not a correction or a stopping criterion.
+For constant-density flow, a relative volume-flux imbalance equals the
+relative mass-flow imbalance. For variable-density flow a different,
+conservative mass diagnostic is required.
+
+- `Qin_m3s`, `Qout_m3s`: sum of negative (magnitude) and positive signed
+  P1 face-integrated fluxes over listed exterior fluid faces; not a
+  pointwise inflow/outflow split or a port-only metric.
+- `Qnet_m3s`: Qout minus Qin.
+- `divIntegral_m3s`: sum of fluid-element volumes times the P1 divergence.
+- `divL1_m3s`: sum of fluid-element volumes times absolute divergence.
+- `divRMS_1s`: volume-weighted RMS divergence.
+- `divMinusExterior_m3s`: difference of signed divergence integral and
+  exterior net flux; may include flux across unlisted fluid-solid interfaces,
+  partition/topology inconsistency or numerical roundoff.
+- `relImbalance`: abs(Qnet)/Qin, undefined (NA) if Qin is zero.
+
+The legacy DivRMS output remains unchanged; it is a pre-projection RHS
+diagnostic, not the physical volume-weighted post-projection divergence.
+The new metric is not a per-channel audit; disconnected channels can mask
+each other's signed errors. Verify each coolant channel separately before
+accepting a blanket result. No pressure-correction, time integration, wall
+or thermal operator is modified in this phase.
+
+The independent analytical test is `physical_continuity` (CTest), or:
+```bash
+g++ -std=c++20 -O2 -Iinclude tests/ContinuityDiagnosticsVerification.cpp -o /tmp/verify_continuity
+/tmp/verify_continuity
+```
